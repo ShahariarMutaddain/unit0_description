@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""
+40% PWM Output Limiter & Telemetry Node for unit_0 (25GA370 12V 500RPM motors).
+
+At 40% PWM (4.8 V effective on 12 V supply):
+  - Motor speed ~ 0.40 * 500 RPM = 200 RPM (20.94 rad/s)
+  - Max track linear velocity capped at 40% of 0.722 m/s = 0.289 m/s
+  - Max yaw rate capped at 40% = 1.60 rad/s
+  - Flipper slew rate capped at 40% of 3.0 rad/s = 1.20 rad/s
+
+Subscribes:
+  /cmd_vel_raw            (geometry_msgs/Twist)
+  /flipper_front/cmd_raw  (std_msgs/Float64)
+  /flipper_rear/cmd_raw   (std_msgs/Float64)
+
+Publishes:
+  /cmd_vel                (geometry_msgs/Twist)
+  /flipper_front/cmd_pos  (std_msgs/Float64)
+  /flipper_rear/cmd_pos   (std_msgs/Float64)
+  /motor/pwm_status       (std_msgs/String)
+"""
+
+import time
+import rclpy
+from rclpy.node import Node
+from geometry_msgs.msg import Twist
+from std_msgs.msg import Float64, String
+
+
+class PwmLimiterNode(Node):
+    def __init__(self):
+        super().__init__("unit0_pwm_limiter")
+        self.declare_parameter("pwm_duty", 0.40)
+        self.pwm_duty = max(0.10, min(1.00, float(self.get_parameter("pwm_duty").value)))
+
+        self.max_v = 0.722 * self.pwm_duty
+        self.max_w = 4.00 * self.pwm_duty
+        self.max_flipper_rate = 3.00 * self.pwm_duty
+
+        self.cur_front = 0.0
+        self.cur_rear = 0.0
+        self.tgt_front = 0.0
+        self.tgt_rear = 0.0
+        self.last_t = time.monotonic()
+
+        self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.front_pub = self.create_publisher(Float64, "/flipper_front/cmd_pos", 10)
+        self.rear_pub = self.create_publisher(Float64, "/flipper_rear/cmd_pos", 10)
+        self.status_pub = self.create_publisher(String, "/motor/pwm_status", 10)
+
+        self.create_subscription(Twist, "/cmd_vel_raw", self.on_cmd_raw, 10)
+        self.create_subscription(Float64, "/flipper_front/cmd_raw", self.on_front_raw, 10)
+        self.create_subscription(Float64, "/flipper_rear/cmd_raw", self.on_rear_raw, 10)
+
+        self.create_timer(0.05, self.step)
+        self.create_timer(1.0, self.pub_status)
+        self.get_logger().info(
+            f"40% PWM limiter active: pwm_duty={self.pwm_duty*100:.0f}%, "
+            f"V_eff={12.0*self.pwm_duty:.1f}V, max_v={self.max_v:.3f} m/s"
+        )
+
+    def on_cmd_raw(self, msg: Twist):
+        out = Twist()
+        out.linear.x = max(-self.max_v, min(self.max_v, float(msg.linear.x) * self.pwm_duty))
+        out.angular.z = max(-self.max_w, min(self.max_w, float(msg.angular.z) * self.pwm_duty))
+        self.cmd_pub.publish(out)
+
+    def on_front_raw(self, msg: Float64):
+        # User convention: + = tips UP -> Rev_CrossShaft_Front = -cmd
+        self.tgt_front = max(-1.047, min(1.570, -float(msg.data)))
+
+    def on_rear_raw(self, msg: Float64):
+        # User convention: + = tips UP -> Rev_CrossShaft_Rear = +cmd
+        self.tgt_rear = max(-1.047, min(1.570, float(msg.data)))
+
+    def step(self):
+        now = time.monotonic()
+        dt = max(0.005, min(0.1, now - self.last_t))
+        self.last_t = now
+        slew = self.max_flipper_rate * dt
+
+        if abs(self.tgt_front - self.cur_front) > 1e-4:
+            self.cur_front += max(-slew, min(slew, self.tgt_front - self.cur_front))
+            self.front_pub.publish(Float64(data=self.cur_front))
+        if abs(self.tgt_rear - self.cur_rear) > 1e-4:
+            self.cur_rear += max(-slew, min(slew, self.tgt_rear - self.cur_rear))
+            self.rear_pub.publish(Float64(data=self.cur_rear))
+
+    def pub_status(self):
+        s = String()
+        s.data = (
+            f"PWM={self.pwm_duty*100:.0f}% | V_eff={12.0*self.pwm_duty:.1f}V | "
+            f"Motor={500.0*self.pwm_duty:.0f}RPM | MaxTrack={self.max_v:.3f}m/s | "
+            f"FlipperRate={self.max_flipper_rate:.2f}rad/s"
+        )
+        self.status_pub.publish(s)
+
+
+def main():
+    rclpy.init()
+    node = PwmLimiterNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

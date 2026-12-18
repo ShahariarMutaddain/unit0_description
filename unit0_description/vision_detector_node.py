@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""
+Computer Vision Object Detector for unit_0 Depth_Camera in RMRC 2026C Arena.
+
+Identifies arena objects from RGB-D camera stream:
+  - RED_OBSTACLE   : Red Negotiate bars & Pinch-Point V-obstacles
+  - GREEN_TARGET   : Green OMNI / LINEAR targets & Green goal pad
+  - BLUE_TARGET    : Blue OMNI / LINEAR targets & Blue start zone
+  - WOOD_KRAIL     : Wooden 10 cm K-Rail hurdles / ramp rails
+
+Subscribes:
+  /depth_camera/image_raw       (sensor_msgs/Image)
+  /depth_camera/depth/image_raw (sensor_msgs/Image)
+  /motor/pwm_status             (std_msgs/String)
+
+Publishes:
+  /vision/annotated_image       (sensor_msgs/Image)        -> view in RViz2 Image panel!
+  /vision/detections            (std_msgs/String)          -> JSON summary
+  /vision/markers               (visualization_msgs/MarkerArray) -> 3D labels in RViz2
+"""
+
+import json
+import numpy as np
+import cv2
+import rclpy
+from rclpy.node import Node
+from cv_bridge import CvBridge
+from sensor_msgs.msg import Image
+from std_msgs.msg import String, ColorRGBA
+from visualization_msgs.msg import Marker, MarkerArray
+
+
+CLASS_DEFS = [
+    ("RED_OBSTACLE", [(0, 110, 70, 10, 255, 255), (165, 110, 70, 180, 255, 255)], (0, 50, 240), 700),
+    ("GREEN_TARGET", [(42, 70, 60, 88, 255, 255)], (40, 210, 60), 700),
+    ("BLUE_TARGET",  [(95, 90, 60, 130, 255, 255)], (240, 140, 30), 900),
+    ("WOOD_KRAIL",   [(10, 55, 90, 26, 190, 235)], (50, 180, 230), 1800),
+]
+
+
+class VisionDetectorNode(Node):
+    def __init__(self):
+        super().__init__("unit0_vision_detector")
+        self.bridge = CvBridge()
+        self.latest_depth = None
+        self.pwm_text = "PWM=40%"
+
+        self.img_pub = self.create_publisher(Image, "/vision/annotated_image", 10)
+        self.det_pub = self.create_publisher(String, "/vision/detections", 10)
+        self.marker_pub = self.create_publisher(MarkerArray, "/vision/markers", 10)
+
+        self.create_subscription(Image, "/depth_camera/depth/image_raw", self.on_depth, 10)
+        self.create_subscription(Image, "/depth_camera/image_raw", self.on_image, 10)
+        self.create_subscription(String, "/motor/pwm_status", self.on_pwm, 10)
+        self.get_logger().info("unit0_vision_detector ready on /depth_camera/image_raw")
+
+    def on_pwm(self, msg: String):
+        self.pwm_text = msg.data
+
+    def on_depth(self, msg: Image):
+        try:
+            self.latest_depth = self.bridge.imgmsg_to_cv2(msg, desired_encoding="passthrough")
+        except Exception:
+            self.latest_depth = None
+
+    def sample_depth_m(self, x: int, y: int, w: int, h: int):
+        if self.latest_depth is None:
+            return None
+        dh, dw = self.latest_depth.shape[:2]
+        x0 = max(0, min(dw - 1, x + w // 4))
+        x1 = max(x0 + 1, min(dw, x + 3 * w // 4))
+        y0 = max(0, min(dh - 1, y + h // 4))
+        y1 = max(y0 + 1, min(dh, y + 3 * h // 4))
+        roi = self.latest_depth[y0:y1, x0:x1].astype(np.float32)
+        if self.latest_depth.dtype == np.uint16:
+            roi = roi * 0.001
+        valid = roi[np.isfinite(roi) & (roi > 0.05) & (roi < 7.5)]
+        if valid.size == 0:
+            return None
+        return float(np.median(valid))
+
+    def on_image(self, msg: Image):
+        bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        ih, iw = bgr.shape[:2]
+        kernel = np.ones((5, 5), np.uint8)
+
+        detections = []
+        ma = MarkerArray()
+        mid = 0
+
+        for label, ranges, bgr_col, min_area in CLASS_DEFS:
+            mask = np.zeros((ih, iw), dtype=np.uint8)
+            for h0, s0, v0, h1, s1, v1 in ranges:
+                mask |= cv2.inRange(hsv, np.array([h0, s0, v0]), np.array([h1, s1, v1]))
+            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            for cnt in contours:
+                area = cv2.contourArea(cnt)
+                if area < min_area:
+                    continue
+                x, y, w, h = cv2.boundingRect(cnt)
+                # Ignore floor-wide background detections taking >65% of bottom frame unless pad
+                dist_m = self.sample_depth_m(x, y, w, h)
+                dist_txt = f"{dist_m:.2f}m" if dist_m is not None else "?m"
+
+                cv2.rectangle(bgr, (x, y), (x + w, y + h), bgr_col, 2)
+                tag = f"{label} ({dist_txt})"
+                cv2.putText(
+                    bgr, tag, (x, max(18, y - 6)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.52, bgr_col, 2, cv2.LINE_AA
+                )
+                detections.append({
+                    "class": label,
+                    "bbox_px": [int(x), int(y), int(w), int(h)],
+                    "area_px": float(area),
+                    "distance_m": round(dist_m, 3) if dist_m is not None else None,
+                })
+
+                if dist_m is not None and dist_m < 4.5:
+                    cx_norm = ((x + 0.5 * w) - 0.5 * iw) / (0.5 * iw)
+                    cy_norm = ((y + 0.5 * h) - 0.5 * ih) / (0.5 * ih)
+                    py_cam = -cx_norm * dist_m * 0.65
+                    pz_cam = -cy_norm * dist_m * 0.48
+                    m = Marker()
+                    m.header = msg.header
+                    m.header.frame_id = "depth_camera_link"
+                    m.ns = "cv_detections"
+                    m.id = mid
+                    mid += 1
+                    m.type = Marker.TEXT_VIEW_FACING
+                    m.action = Marker.ADD
+                    m.pose.position.x = dist_m
+                    m.pose.position.y = py_cam
+                    m.pose.position.z = pz_cam + 0.08
+                    m.pose.orientation.w = 1.0
+                    m.scale.z = 0.07
+                    m.color = ColorRGBA(
+                        r=bgr_col[2] / 255.0, g=bgr_col[1] / 255.0, b=bgr_col[0] / 255.0, a=0.95
+                    )
+                    m.text = tag
+                    ma.markers.append(m)
+
+        # HUD overlay bar
+        cv2.rectangle(bgr, (0, 0), (iw, 28), (24, 28, 34), -1)
+        hud = f"unit_0 CV | Objects: {len(detections)} | {self.pwm_text}"
+        cv2.putText(bgr, hud, (8, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 240, 245), 1, cv2.LINE_AA)
+
+        out_img = self.bridge.cv2_to_imgmsg(bgr, encoding="bgr8")
+        out_img.header = msg.header
+        self.img_pub.publish(out_img)
+        self.det_pub.publish(String(data=json.dumps(detections)))
+        self.marker_pub.publish(ma)
+
+
+def main():
+    rclpy.init()
+    node = VisionDetectorNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

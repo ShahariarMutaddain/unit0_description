@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""
+Generate the RoboCup Rescue (RMRC) 2026C Arena SDF world for Gazebo Harmonic.
+
+Features matching the RMRC 2026C arena spec:
+- Modular 2.4 m+ wooden slatted arena (X = -0.60 .. +3.40 m, Y = -0.80 .. +0.80 m)
+- Blue START / END bay (X = -0.60 .. +0.60 m) with Blue OMNI target and Red Negotiate bar
+- Dual-lane 15-degree incline ramps (X = +0.60 .. +2.40 m) with 10 cm high wooden K-Rails,
+  Red V-shaped Pinch Point obstacles, and Green/Blue LINEAR vision targets
+- Green turnaround / goal bay (X = +2.40 .. +3.40 m) with Green OMNI target & Red Negotiate bar
+- Gazebo Harmonic physics, lighting, and ogre2 sensors system
+"""
+
+import math
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+OUT_SDF = Path("/home/adam/workspace/unit_0_ros2/worlds/rmrc_2026_arena.sdf")
+
+COLORS = {
+    "wood":      ("0.72 0.53 0.32 1", "0.68 0.49 0.29 1"),
+    "plywood":   ("0.82 0.69 0.49 1", "0.78 0.65 0.45 1"),
+    "blue_pad":  ("0.10 0.42 0.88 1", "0.10 0.42 0.88 1"),
+    "green_pad": ("0.15 0.62 0.22 1", "0.15 0.62 0.22 1"),
+    "red_obs":   ("0.84 0.12 0.12 1", "0.84 0.12 0.12 1"),
+    "yellow":    ("0.95 0.80 0.12 1", "0.95 0.80 0.12 1"),
+    "target_g":  ("0.12 0.75 0.24 1", "0.12 0.75 0.24 1"),
+    "target_b":  ("0.12 0.45 0.92 1", "0.12 0.45 0.92 1"),
+    "white":     ("0.94 0.94 0.94 1", "0.94 0.94 0.94 1"),
+}
+
+
+def add_box(link, name, pose, size, color_key, collision=True):
+    amb, diff = COLORS[color_key]
+    vis = ET.SubElement(link, "visual", {"name": f"{name}_vis"})
+    ET.SubElement(vis, "pose", {"relative_to": "arena_link"}).text = " ".join(f"{v:.5f}" for v in pose)
+    geom = ET.SubElement(vis, "geometry")
+    box = ET.SubElement(geom, "box")
+    ET.SubElement(box, "size").text = " ".join(f"{v:.5f}" for v in size)
+    mat = ET.SubElement(vis, "material")
+    ET.SubElement(mat, "ambient").text = amb
+    ET.SubElement(mat, "diffuse").text = diff
+
+    if collision:
+        col = ET.SubElement(link, "collision", {"name": f"{name}_col"})
+        ET.SubElement(col, "pose", {"relative_to": "arena_link"}).text = " ".join(f"{v:.5f}" for v in pose)
+        cg = ET.SubElement(col, "geometry")
+        cb = ET.SubElement(cg, "box")
+        ET.SubElement(cb, "size").text = " ".join(f"{v:.5f}" for v in size)
+        surf = ET.SubElement(col, "surface")
+        fric = ET.SubElement(surf, "friction")
+        ode = ET.SubElement(fric, "ode")
+        ET.SubElement(ode, "mu").text = "1.2"
+        ET.SubElement(ode, "mu2").text = "1.2"
+
+
+def add_cyl(link, name, pose, radius, length, color_key, collision=True):
+    amb, diff = COLORS[color_key]
+    vis = ET.SubElement(link, "visual", {"name": f"{name}_vis"})
+    ET.SubElement(vis, "pose", {"relative_to": "arena_link"}).text = " ".join(f"{v:.5f}" for v in pose)
+    geom = ET.SubElement(vis, "geometry")
+    cyl = ET.SubElement(geom, "cylinder")
+    ET.SubElement(cyl, "radius").text = f"{radius:.5f}"
+    ET.SubElement(cyl, "length").text = f"{length:.5f}"
+    mat = ET.SubElement(vis, "material")
+    ET.SubElement(mat, "ambient").text = amb
+    ET.SubElement(mat, "diffuse").text = diff
+
+    if collision:
+        col = ET.SubElement(link, "collision", {"name": f"{name}_col"})
+        ET.SubElement(col, "pose", {"relative_to": "arena_link"}).text = " ".join(f"{v:.5f}" for v in pose)
+        cg = ET.SubElement(col, "geometry")
+        cc = ET.SubElement(cg, "cylinder")
+        ET.SubElement(cc, "radius").text = f"{radius:.5f}"
+        ET.SubElement(cc, "length").text = f"{length:.5f}"
+
+
+def add_slatted_fence(link, prefix, p0, p1, height=0.32):
+    x0, y0 = p0
+    x1, y1 = p1
+    dx, dy = x1 - x0, y1 - y0
+    length = math.hypot(dx, dy)
+    yaw = math.atan2(dy, dx)
+    cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+
+    # Posts at ends & midpoint
+    n_posts = max(2, int(round(length / 0.60)) + 1)
+    for i in range(n_posts):
+        t = i / (n_posts - 1)
+        px = x0 + t * dx
+        py = y0 + t * dy
+        add_box(link, f"{prefix}_post_{i}", (px, py, 0.5 * height, 0, 0, yaw), (0.04, 0.04, height), "wood")
+
+    # 3 horizontal wooden rails
+    for r_idx, rz in enumerate([0.06, 0.17, 0.28]):
+        add_box(link, f"{prefix}_rail_{r_idx}", (cx, cy, rz, 0, 0, yaw), (length, 0.025, 0.045), "wood")
+
+
+def main():
+    sdf = ET.Element("sdf", {"version": "1.12"})
+    world = ET.SubElement(sdf, "world", {"name": "rmrc_2026_arena"})
+
+    # Physics & Gazebo Harmonic core systems
+    phys = ET.SubElement(world, "physics", {"name": "1ms", "type": "ode"})
+    ET.SubElement(phys, "max_step_size").text = "0.002"
+    ET.SubElement(phys, "real_time_factor").text = "1.0"
+
+    for fname, pname, extra in [
+        ("gz-sim-physics-system", "gz::sim::systems::Physics", {}),
+        ("gz-sim-user-commands-system", "gz::sim::systems::UserCommands", {}),
+        ("gz-sim-scene-broadcaster-system", "gz::sim::systems::SceneBroadcaster", {}),
+        ("gz-sim-sensors-system", "gz::sim::systems::Sensors", {"render_engine": "ogre2"}),
+    ]:
+        pl = ET.SubElement(world, "plugin", {"filename": fname, "name": pname})
+        for k, v in extra.items():
+            ET.SubElement(pl, k).text = v
+
+    # Lighting & Sky
+    scene = ET.SubElement(world, "scene")
+    ET.SubElement(scene, "ambient").text = "0.65 0.65 0.65 1"
+    ET.SubElement(scene, "background").text = "0.82 0.87 0.93 1"
+
+    sun = ET.SubElement(world, "light", {"type": "directional", "name": "sun"})
+    ET.SubElement(sun, "cast_shadows").text = "true"
+    ET.SubElement(sun, "pose", {"relative_to": "world"}).text = "1.5 -1.0 4.0 0 0 0"
+    ET.SubElement(sun, "diffuse").text = "0.95 0.95 0.92 1"
+    ET.SubElement(sun, "specular").text = "0.3 0.3 0.3 1"
+    ET.SubElement(sun, "direction").text = "-0.3 0.2 -0.9"
+
+    # Ground plane
+    gp = ET.SubElement(world, "model", {"name": "ground_plane"})
+    ET.SubElement(gp, "static").text = "true"
+    glink = ET.SubElement(gp, "link", {"name": "ground_link"})
+    gcol = ET.SubElement(glink, "collision", {"name": "ground_col"})
+    ET.SubElement(gcol, "geometry").append(ET.Element("plane"))
+    ET.SubElement(gcol.find("geometry/plane"), "normal").text = "0 0 1"
+    ET.SubElement(gcol.find("geometry/plane"), "size").text = "20 20"
+    gvis = ET.SubElement(glink, "visual", {"name": "ground_vis"})
+    ET.SubElement(gvis, "geometry").append(ET.Element("plane"))
+    ET.SubElement(gvis.find("geometry/plane"), "normal").text = "0 0 1"
+    ET.SubElement(gvis.find("geometry/plane"), "size").text = "20 20"
+    gmat = ET.SubElement(gvis, "material")
+    ET.SubElement(gmat, "ambient").text = "0.35 0.37 0.40 1"
+    ET.SubElement(gmat, "diffuse").text = "0.38 0.40 0.43 1"
+
+    # RMRC 2026C Modular Arena Model
+    arena = ET.SubElement(world, "model", {"name": "rmrc_2026_arena_structure"})
+    ET.SubElement(arena, "static").text = "true"
+    link = ET.SubElement(arena, "link", {"name": "arena_link"})
+
+    # 1. Left Bay: Blue START/END Zone (X = -0.60 .. +0.60, Y = -0.80 .. +0.80)
+    add_box(link, "start_blue_floor", (0.0, 0.0, 0.005, 0, 0, 0), (1.20, 1.60, 0.010), "blue_pad")
+    add_box(link, "start_yellow_marker", (0.0, 0.0, 0.011, 0, 0, 0), (0.36, 0.28, 0.002), "yellow", collision=False)
+    add_box(link, "start_blue_omni_target", (0.0, -0.75, 0.14, 0, 0, 0), (0.14, 0.03, 0.14), "target_b")
+
+    # 2. Middle Dual-Lane 15-degree Slope + K-Rail Bay (X = +0.60 .. +2.40, Y = -0.80 .. +0.80)
+    slope_rad = math.radians(15.0)
+    ramp_len = 0.90 / math.cos(slope_rad)
+    mid_z = 0.005 + 0.45 * math.tan(slope_rad)
+    peak_z = 0.010 + 0.90 * math.tan(slope_rad)
+
+    # Lane A (South, Y = -0.80 .. 0.00): +15 deg ramp up (0.60..1.50), -15 deg ramp down (1.50..2.40)
+    add_box(link, "laneA_ramp_up",   (1.05, -0.40, mid_z, 0, -slope_rad, 0), (ramp_len, 0.78, 0.020), "plywood")
+    add_box(link, "laneA_ramp_down", (1.95, -0.40, mid_z, 0,  slope_rad, 0), (ramp_len, 0.78, 0.020), "plywood")
+    # 10 cm high K-Rail hurdles on Lane A (across ramp crest & base)
+    add_box(link, "laneA_krail_crest", (1.50, -0.40, peak_z + 0.045, 0, 0, 0), (0.045, 0.76, 0.100), "wood")
+    # Red Negotiate overhead bar over Lane A exit (Z = 0.27 m above floor -> 18.9 cm rover clears underneath!)
+    add_box(link, "laneA_negotiate_bar", (2.35, -0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
+
+    # Lane B (North, Y = 0.00 .. +0.80): Flat + K-Rails (10 cm high) + Red Pinch Points + Green/Blue targets
+    add_box(link, "laneB_floor", (1.50, 0.40, 0.005, 0, 0, 0), (1.80, 0.78, 0.010), "plywood")
+    add_box(link, "laneB_krail_1", (0.95, 0.40, 0.055, 0, 0, 0), (0.045, 0.76, 0.100), "wood")
+    add_box(link, "laneB_krail_2", (1.95, 0.40, 0.055, 0, 0, 0), (0.045, 0.76, 0.100), "wood")
+    # Red Pinch-Point angled V-blocks along Lane B walls
+    add_box(link, "laneB_pinch_1", (1.45, 0.11, 0.09, 0, 0,  0.55), (0.18, 0.05, 0.16), "red_obs")
+    add_box(link, "laneB_pinch_2", (1.45, 0.69, 0.09, 0, 0, -0.55), (0.18, 0.05, 0.16), "red_obs")
+    # Center divider wall between Lane A and Lane B
+    add_box(link, "center_lane_divider", (1.50, 0.0, 0.09, 0, 0, 0), (1.80, 0.03, 0.16), "wood")
+
+    # LINEAR Green & Blue targets mounted on middle bay walls (for CV detection)
+    add_box(link, "green_linear_target", (1.05,  0.75, 0.15, 0, 0, 0), (0.16, 0.03, 0.12), "target_g")
+    add_box(link, "blue_linear_target",  (1.95, -0.75, 0.22, 0, 0, 0), (0.16, 0.03, 0.12), "target_b")
+
+    # 3. Right Bay: Green Turnaround / Goal Zone (X = +2.40 .. +3.40, Y = -0.80 .. +0.80)
+    add_box(link, "goal_green_floor", (2.90, 0.0, 0.005, 0, 0, 0), (1.00, 1.60, 0.010), "green_pad")
+    add_box(link, "goal_green_omni_target", (3.35, 0.20, 0.15, 0, 0, 0), (0.03, 0.16, 0.14), "target_g")
+    add_box(link, "goal_red_negotiate_bar", (2.50, 0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
+    add_box(link, "goal_red_pinch_1", (3.25, -0.58, 0.09, 0, 0, -0.60), (0.20, 0.05, 0.16), "red_obs")
+    add_box(link, "goal_red_pinch_2", (3.25, -0.22, 0.09, 0, 0,  0.60), (0.20, 0.05, 0.16), "red_obs")
+
+    # Red Negotiate bar on Start bay exit
+    add_box(link, "start_red_negotiate_bar", (0.55, -0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
+
+    # 4. Outer Slatted Wooden Perimeter Walls (X = -0.60 .. +3.40, Y = -0.80 .. +0.80)
+    add_slatted_fence(link, "fence_south", (-0.60, -0.80), ( 3.40, -0.80))
+    add_slatted_fence(link, "fence_north", (-0.60,  0.80), ( 3.40,  0.80))
+    add_slatted_fence(link, "fence_west",  (-0.60, -0.80), (-0.60,  0.80))
+    add_slatted_fence(link, "fence_east",  ( 3.40, -0.80), ( 3.40,  0.80))
+
+    ET.indent(sdf, space="  ")
+    xml_text = ET.tostring(sdf, encoding="unicode")
+    OUT_SDF.write_text(f'<?xml version="1.0"?>\n{xml_text}\n', encoding="utf-8")
+    print(f"Wrote {OUT_SDF}")
+
+
+if __name__ == "__main__":
+    main()

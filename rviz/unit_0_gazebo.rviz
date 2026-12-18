@@ -1,0 +1,72 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Enabled: true
+      Name: Grid
+      Plane Cell Count: 24
+      Cell Size: 0.25
+    - Class: rviz_default_plugins/RobotModel
+      Description Topic:
+        Value: /robot_description
+      Enabled: true
+      Name: RobotModel
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: TrackTreads
+      Topic:
+        Value: /track_treads
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: true
+      Name: LidarPoints3D
+      Topic:
+        Value: /lidar/points
+      Size (m): 0.018
+      Style: Flat Squares
+      Color Transformer: AxisColor
+    - Class: rviz_default_plugins/LaserScan
+      Enabled: true
+      Name: LidarScan2D
+      Topic:
+        Value: /lidar/scan
+      Size (m): 0.02
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: TerrainAnalysis
+      Topic:
+        Value: /terrain/analysis_markers
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: VisionObjects3D
+      Topic:
+        Value: /vision/markers
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Name: RobotCameraVision
+      Topic:
+        Value: /vision/annotated_image
+  Global Options:
+    Background Color: 38; 42; 50
+    Fixed Frame: odom
+    Frame Rate: 30
+  Name: root
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.25
+      Focal Point:
+        X: 0.5
+        Y: -0.2
+        Z: 0.12
+      Pitch: 0.45
+      Yaw: 0.85
+Window Geometry:
+  Height: 960
+  Width: 1600

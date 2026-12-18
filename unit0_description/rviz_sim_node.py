@@ -71,7 +71,11 @@ class Unit0RvizSim(Node):
     def __init__(self):
         super().__init__("unit0_rviz_sim")
         self.declare_parameter("demo_mode", True)
+        self.declare_parameter("pwm_duty", 0.40)
         self.demo_mode = bool(self.get_parameter("demo_mode").value)
+        self.pwm_duty = max(0.10, min(1.0, float(self.get_parameter("pwm_duty").value)))
+        self.max_v = 0.722 * self.pwm_duty
+        self.max_w = 4.00 * self.pwm_duty
 
         # Rover pose on odom plane
         self.x = 0.0
@@ -113,8 +117,8 @@ class Unit0RvizSim(Node):
 
     def on_cmd_vel(self, msg: Twist):
         self.demo_mode = False
-        self.cmd_v = max(-0.45, min(0.45, float(msg.linear.x)))
-        self.cmd_w = max(-2.5, min(2.5, float(msg.angular.z)))
+        self.cmd_v = max(-self.max_v, min(self.max_v, float(msg.linear.x)))
+        self.cmd_w = max(-self.max_w, min(self.max_w, float(msg.angular.z)))
         self.last_cmd_time = time.monotonic()
 
     def on_front_cmd(self, msg: Float64):
@@ -139,19 +143,21 @@ class Unit0RvizSim(Node):
         self.target_rear_up = 0.0
 
     def compute_demo_commands(self, elapsed: float):
-        """18s loop: Forward -> Backward -> Pivot Left -> Pivot Right -> Flippers Up -> Flippers Down."""
+        """18s loop at 40% PWM: Forward -> Backward -> Pivot Left -> Pivot Right -> Flippers Up -> Down."""
         t = elapsed % 18.0
+        v_demo = min(0.22, self.max_v)
+        w_demo = min(1.40, self.max_w)
         if t < 3.0:
-            return 0.18, 0.0, 0.15, 0.15
+            return v_demo, 0.0, 0.15, 0.15
         if t < 6.0:
-            return -0.18, 0.0, 0.15, 0.15
+            return -v_demo, 0.0, 0.15, 0.15
         if t < 9.0:
-            return 0.0, 1.40, 0.25, 0.25
+            return 0.0, w_demo, 0.25, 0.25
         if t < 12.0:
-            return 0.0, -1.40, 0.25, 0.25
+            return 0.0, -w_demo, 0.25, 0.25
         if t < 15.0:
-            return 0.10, 0.0, 0.85, 0.85
-        return -0.10, 0.0, -0.45, -0.45
+            return 0.12, 0.0, 0.85, 0.85
+        return -0.12, 0.0, -0.45, -0.45
 
     def step(self):
         now = time.monotonic()

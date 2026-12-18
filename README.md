@@ -1,45 +1,42 @@
-# unit_0 Tracked Flipper Rover (ROS 2 Jazzy / RViz2)
+# unit_0 Tracked Flipper Rover (ROS 2 Jazzy / Gazebo Harmonic / RViz2)
 
-RViz2-ready URDF and interactive kinematics package for **`unit_0`**, exported from Autodesk Fusion 360.
+Complete CAD-to-ROS 2 package for **`unit_0`**, including the RoboCup Rescue (RMRC) 2026C Arena in Gazebo Harmonic, simultaneous Gazebo + RViz2 visualization, OpenCV RGB-D object detection, 3D LiDAR terrain slope/obstacle analysis, and **40% PWM motor output limiting**.
 
-## Hardware Architecture
-- **Single-floor beltless drivetrain (`Z = 42.0 mm`)**: Four transverse RoboticsBD RBD-1917 **25GA370 12V 500RPM** gear motors on a single lower motor floor (`Z = 29.5 mm`) driving meshed spur gears (zero belts):
-  - `Motor_25GA_Track_R` (`X = +39.0 mm`) -> `20T:20T` (`1:1`) -> `Drive_Sleeve_FR` (Right main track + FR/RR flipper sprockets)
-  - `Motor_25GA_Track_L` (`X = -39.0 mm`) -> `20T:20T` (`1:1`) -> `Drive_Sleeve_RL` (Left main track + FL/RL flipper sprockets)
-  - `Motor_25GA_Flipper_Front` (`X = +87.5 mm`) -> `14T:22T` (`1.57:1`) -> `Flipper_CrossShaft_Front`
-  - `Motor_25GA_Flipper_Rear` (`X = -87.5 mm`) -> `14T:22T` (`1.57:1`) -> `Flipper_CrossShaft_Rear`
-- **Concentric dual-shaft flipper system**: Inner `Ø8.0 mm` steel cross-shafts articulate the four flipper arms independently while outer hollow `OD 14.0 mm` coaxial sleeves drive the flipper sprockets continuously with the main tracks.
-- **200 mm matched tracks**: `90` main treads (`45` per side) across a `130 mm` wheelbase (`199.45 mm` total main track length) + `144` flipper treads (`36` per corner).
-- **20×20 mm T-slot aluminum structure**: Wide electronics bay (`200 × 216 mm`) mounted above the main tracks (`Z = 78.5..143.0 mm`), front lowered `Depth_Camera` (`Z = 83.0..108.0 mm`), forward `LiDAR_System`, and rear-top 6-DOF arm mount (`arm_mount_frame` at `[-0.046, 0.0, 0.151]` m).
+## Hardware & 40% PWM Drive Specs
+- **Motors**: 4× transverse RoboticsBD RBD-1917 **25GA370 12V 500RPM** gear motors on a single lower motor floor (`Z = 42.0 mm`), driving meshed spur gears directly (no belts).
+- **40% PWM Output Cap (`pwm_duty = 0.40`)**:
+  - Effective voltage: `4.8 V` (`~200 RPM` motor speed, `20.94 rad/s`)
+  - Max track linear speed: **`0.289 m/s`** (`40%` of `0.722 m/s`)
+  - Flipper slew/gain scaled to **`40%`** (`1.20 rad/s`, `p_gain = 6.0`)
+- **RMRC 2026C Arena Suitability**:
+  - Compact `200 × 288 mm` footprint (`189 mm` max height) cleanly clears the `2.4 m` arena lanes, red `27 cm` Negotiate bars, and red Pinch-Point gaps; `98.7 mm` coaxial flippers handle `10 cm` K-Rail approaches.
+  - *Engineering check*: At the Fusion solid-material CAD mass (`19.59 kg`), climbing a `15°` slope requires `~0.86 N·m` per track (`49.7 N` total incline force), which exceeds `25GA370 500RPM` torque at 40% PWM unless the physical chassis mass is built light (`~4–6 kg`) or higher gear reduction (`~100 RPM` 25GA370) is used.
 
-## Moving Parts Visible in RViz2
-- **4 Motor Rotors & Toothed Pinion Gears** (`Motor_25GA_*_Rotor_Joint`) spinning in exact opposite ratio (`-1.0x` tracks, `-1.5714x` flippers).
-- **4 Main Wheels + Coaxial Drive Sleeves + 20T Driven Gears** (`1.0x` with visible sprocket lugs).
-- **8 Flipper Sprockets** (`1.5x` mimic ratio with visible sprocket lugs).
-- **Front & Rear Flipper Cross-Shafts + 22T Driven Gears + 4 Flipper Arms** (`Rev_CrossShaft_Front`, `Rev_CrossShaft_Rear`).
-- **Animated Track Cleats (`/track_treads`)** marching along all 6 stadium belts in exact sync with forward, backward, pivot-left, and pivot-right motion.
-
-## Build & Run in RViz2 (ROS 2 Jazzy)
+## Build & Run (ROS 2 Jazzy)
 ```bash
-mkdir -p ~/unit0_ws/src
-cd ~/unit0_ws/src
+sudo apt install ros-jazzy-ros-gz ros-jazzy-cv-bridge python3-opencv
+mkdir -p ~/unit0_ws/src && cd ~/unit0_ws/src
 git clone https://github.com/ShahariarMutaddain/unit0_description.git unit0_description
-cd ~/unit0_ws
-colcon build --packages-select unit0_description
+cd ~/unit0_ws && colcon build --packages-select unit0_description
 source install/setup.bash
 ```
 
-### 1. Interactive RViz2 Motion Demo & Control (Forward/Backward/Pivot/Flippers/Gears/Tracks)
+### 1. Simultaneous Gazebo Harmonic + RViz2 + CV + LiDAR Terrain + 40% PWM
 ```bash
-ros2 launch unit0_description rviz_sim.launch.py
+ros2 launch unit0_description gazebo_rviz_sim.launch.py
 ```
-In a second terminal, take manual keyboard control (`W/S` forward/back, `A/D` pivot left/right, `I/K` front flippers up/down, `U/J` rear flippers up/down, `M` toggle auto-demo):
+This opens **Gazebo Harmonic** (RMRC 2026C arena with Blue START bay, dual `15°` ramps, `10 cm` K-Rails, Red Negotiate bars, Red Pinch Points, Green/Blue targets, and Green goal bay) **and RViz2 simultaneously**, showing:
+- Live synchronized `RobotModel` with spinning gears/motor shafts/wheels and moving `/track_treads`
+- **Computer Vision feed (`/vision/annotated_image`)**: detects `RED_OBSTACLE`, `GREEN_TARGET`, `BLUE_TARGET`, and `WOOD_KRAIL` with depth distance `[m]`
+- **3D LiDAR Terrain Analysis (`/terrain/analysis_markers` & `/terrain/status`)**: live terrain slope angle (`deg`), `10 cm` K-Rail step detection, overhead Negotiate bar clearance, and flipper recommendation
+
+Drive the rover in a second terminal (`40% PWM` output):
 ```bash
 source ~/unit0_ws/install/setup.bash
 ros2 run unit0_description teleop_panel.py
 ```
 
-### 2. Joint Slider GUI Mode
+### 2. Pure RViz2 Mode (No Gazebo)
 ```bash
-ros2 launch unit0_description display_sliders.launch.py
+ros2 launch unit0_description rviz_sim.launch.py
 ```
