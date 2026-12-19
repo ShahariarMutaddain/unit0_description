@@ -43,7 +43,6 @@ def generate_launch_description():
         arguments=[
             "/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist",
             "/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry",
-            "/tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V",
             "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
             "/gz/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model",
             "/flipper_front/cmd_pos@std_msgs/msg/Float64]gz.msgs.Double",

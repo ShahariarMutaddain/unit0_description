@@ -12,10 +12,12 @@ import math
 import time
 import rclpy
 from rclpy.node import Node
+from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import JointState
 from std_msgs.msg import ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
+from tf2_ros import TransformBroadcaster
 
 
 TRACK_SEPARATION = 0.160
@@ -66,6 +68,12 @@ class GazeboMimicBridge(Node):
         self.s_l = 0.0
         self.last_t = time.monotonic()
 
+        self.odom_x = 0.0
+        self.odom_y = 0.0
+        self.odom_z = 0.0
+        self.odom_q = (0.0, 0.0, 0.0, 1.0)
+
+        self.tf_br = TransformBroadcaster(self)
         self.joint_pub = self.create_publisher(JointState, "/joint_states", 10)
         self.marker_pub = self.create_publisher(MarkerArray, "/track_treads", 10)
 
@@ -76,6 +84,11 @@ class GazeboMimicBridge(Node):
     def on_odom(self, msg: Odometry):
         self.v = float(msg.twist.twist.linear.x)
         self.w = float(msg.twist.twist.angular.z)
+        self.odom_x = float(msg.pose.pose.position.x)
+        self.odom_y = float(msg.pose.pose.position.y)
+        self.odom_z = float(msg.pose.pose.position.z)
+        q = msg.pose.pose.orientation
+        self.odom_q = (float(q.x), float(q.y), float(q.z), float(q.w))
 
     def on_gz_joints(self, msg: JointState):
         for name, pos in zip(msg.name, msg.position):
@@ -100,6 +113,19 @@ class GazeboMimicBridge(Node):
         self.s_l -= v_l * dt
 
         stamp = self.get_clock().now().to_msg()
+        t = TransformStamped()
+        t.header.stamp = stamp
+        t.header.frame_id = "odom"
+        t.child_frame_id = "base_footprint"
+        t.transform.translation.x = self.odom_x
+        t.transform.translation.y = self.odom_y
+        t.transform.translation.z = self.odom_z
+        t.transform.rotation.x = self.odom_q[0]
+        t.transform.rotation.y = self.odom_q[1]
+        t.transform.rotation.z = self.odom_q[2]
+        t.transform.rotation.w = self.odom_q[3]
+        self.tf_br.sendTransform(t)
+
         js = JointState()
         js.header.stamp = stamp
         js.name = [

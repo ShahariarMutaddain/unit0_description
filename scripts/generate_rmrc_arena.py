@@ -97,7 +97,7 @@ def add_slatted_fence(link, prefix, p0, p1, height=0.32):
 
 
 def main():
-    sdf = ET.Element("sdf", {"version": "1.12"})
+    sdf = ET.Element("sdf", {"version": "1.10"})
     world = ET.SubElement(sdf, "world", {"name": "rmrc_2026_arena"})
 
     # Physics & Gazebo Harmonic core systems

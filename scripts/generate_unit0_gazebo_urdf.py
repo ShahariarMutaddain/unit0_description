@@ -43,6 +43,8 @@ def main():
         ET.SubElement(gz_tl, "self_collide").text = "false"
 
     # Depth Camera RGB-D sensor on depth_camera_link
+    gz_cam_fj = ET.SubElement(robot, "gazebo", {"reference": "Fix_Depth_Camera"})
+    ET.SubElement(gz_cam_fj, "preserveFixedJoint").text = "true"
     gz_cam = ET.SubElement(robot, "gazebo", {"reference": "depth_camera_link"})
     cam_s = ET.SubElement(gz_cam, "sensor", {"name": "depth_camera", "type": "rgbd_camera"})
     ET.SubElement(cam_s, "pose").text = "0.014 0 0 0 0 0"
@@ -50,6 +52,7 @@ def main():
     ET.SubElement(cam_s, "update_rate").text = "15"
     ET.SubElement(cam_s, "visualize").text = "true"
     ET.SubElement(cam_s, "topic").text = "depth_camera"
+    ET.SubElement(cam_s, "gz_frame_id").text = "depth_camera_link"
     cam_cfg = ET.SubElement(cam_s, "camera")
     ET.SubElement(cam_cfg, "horizontal_fov").text = "1.22"
     img = ET.SubElement(cam_cfg, "image")
@@ -65,6 +68,8 @@ def main():
     ET.SubElement(d_clip_sub, "far").text = "6.0"
 
     # 3D 16-ring GPU LiDAR on lidar_link (aligned with lidar_scan_frame at +0.0325 Z)
+    gz_lid_fj = ET.SubElement(robot, "gazebo", {"reference": "Fix_LiDAR"})
+    ET.SubElement(gz_lid_fj, "preserveFixedJoint").text = "true"
     gz_lid = ET.SubElement(robot, "gazebo", {"reference": "lidar_link"})
     lid_s = ET.SubElement(gz_lid, "sensor", {"name": "lidar_3d", "type": "gpu_lidar"})
     ET.SubElement(lid_s, "pose").text = "0 0 0.0325 0 0 0"
@@ -72,6 +77,7 @@ def main():
     ET.SubElement(lid_s, "update_rate").text = "10"
     ET.SubElement(lid_s, "visualize").text = "true"
     ET.SubElement(lid_s, "topic").text = "lidar"
+    ET.SubElement(lid_s, "gz_frame_id").text = "lidar_scan_frame"
     lidar_el = ET.SubElement(lid_s, "lidar")
     scan = ET.SubElement(lidar_el, "scan")
     horiz = ET.SubElement(scan, "horizontal")
