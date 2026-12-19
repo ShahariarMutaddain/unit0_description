@@ -56,6 +56,7 @@ class LidarTerrainNode(Node):
         self.status_pub = self.create_publisher(String, "/terrain/status", 10)
 
         self.create_subscription(PointCloud2, "/lidar/points", self.on_cloud, 10)
+        self.create_subscription(LaserScan, "/lidar", self.on_scan, 10)
         self.create_subscription(LaserScan, "/lidar/scan", self.on_scan, 10)
         self.get_logger().info("unit0_lidar_terrain analyzer ready on /lidar/points & /lidar/scan")
 

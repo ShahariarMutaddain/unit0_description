@@ -55,11 +55,6 @@ def generate_launch_description():
             "/lidar@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
             "/lidar/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",
         ],
-        remappings=[
-            ("/depth_camera/image", "/depth_camera/image_raw"),
-            ("/depth_camera/depth_image", "/depth_camera/depth/image_raw"),
-            ("/lidar", "/lidar/scan"),
-        ],
     )
 
     return LaunchDescription([
@@ -80,21 +75,21 @@ def generate_launch_description():
             executable="vision_detector_node.py",
             name="unit0_vision_detector",
             output="screen",
-            parameters=[{"use_sim_time": True, "show_window": True}],
+            parameters=[{"use_sim_time": False, "show_window": True}],
         ),
         Node(
             package="unit0_description",
             executable="lidar_terrain_node.py",
             name="unit0_lidar_terrain",
             output="screen",
-            parameters=[{"use_sim_time": True}],
+            parameters=[{"use_sim_time": False}],
         ),
         Node(
             package="unit0_description",
             executable="lidar_slam_mapper.py",
             name="unit0_lidar_slam_mapper",
             output="screen",
-            parameters=[{"use_sim_time": True, "show_window": True}],
+            parameters=[{"use_sim_time": False, "show_window": True}],
         ),
         Node(
             package="unit0_description",
@@ -102,7 +97,7 @@ def generate_launch_description():
             name="unit0_autonomous_nav",
             output="screen",
             parameters=[
-                {"use_sim_time": True},
+                {"use_sim_time": False},
                 {"auto_start": LaunchConfiguration("auto_start")},
             ],
         ),

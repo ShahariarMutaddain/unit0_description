@@ -2758,19 +2758,19 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
       <geometry>
-        <box size="0.130000 0.058000 0.069000" />
+        <box size="0.130000 0.058000 0.056000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.065000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.034500" length="0.058000" />
+        <cylinder radius="0.028000" length="0.058000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="-0.065000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.034500" length="0.058000" />
+        <cylinder radius="0.028000" length="0.058000" />
       </geometry>
     </collision>
   </link>
@@ -3103,19 +3103,19 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
       <geometry>
-        <box size="0.130000 0.058000 0.069000" />
+        <box size="0.130000 0.058000 0.056000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.065000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.034500" length="0.058000" />
+        <cylinder radius="0.028000" length="0.058000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="-0.065000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.034500" length="0.058000" />
+        <cylinder radius="0.028000" length="0.058000" />
       </geometry>
     </collision>
   </link>
@@ -3224,7 +3224,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.029500" length="0.056000" />
+        <cylinder radius="0.035000" length="0.056000" />
       </geometry>
     </collision>
   </link>
@@ -3514,7 +3514,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.029500" length="0.056000" />
+        <cylinder radius="0.035000" length="0.056000" />
       </geometry>
     </collision>
   </link>
@@ -3657,7 +3657,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.029500" length="0.056000" />
+        <cylinder radius="0.035000" length="0.056000" />
       </geometry>
     </collision>
   </link>
@@ -3800,7 +3800,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.029500" length="0.056000" />
+        <cylinder radius="0.035000" length="0.056000" />
       </geometry>
     </collision>
   </link>
@@ -4499,13 +4499,13 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.024500" length="0.033000" />
+        <cylinder radius="0.023000" length="0.033000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.098736 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.024500" length="0.033000" />
+        <cylinder radius="0.023000" length="0.033000" />
       </geometry>
     </collision>
   </link>
@@ -5126,13 +5126,13 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.024500" length="0.033000" />
+        <cylinder radius="0.023000" length="0.033000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.098736 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.024500" length="0.033000" />
+        <cylinder radius="0.023000" length="0.033000" />
       </geometry>
     </collision>
   </link>
@@ -5942,13 +5942,13 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.024500" length="0.033000" />
+        <cylinder radius="0.023000" length="0.033000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="-0.098736 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.024500" length="0.033000" />
+        <cylinder radius="0.023000" length="0.033000" />
       </geometry>
     </collision>
   </link>
@@ -6569,13 +6569,13 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.024500" length="0.033000" />
+        <cylinder radius="0.023000" length="0.033000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="-0.098736 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.024500" length="0.033000" />
+        <cylinder radius="0.023000" length="0.033000" />
       </geometry>
     </collision>
   </link>
@@ -6876,61 +6876,65 @@
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
   </joint>
-  <gazebo reference="Fix_Track_R">
-    <preserveFixedJoint>true</preserveFixedJoint>
-    <disableFixedJointLumping>true</disableFixedJointLumping>
+  <gazebo reference="Wheel_Front_L_1">
+    <mu1>1.8</mu1>
+    <mu2>1.8</mu2>
+    <kp>1e6</kp>
+    <kd>100.0</kd>
   </gazebo>
-  <gazebo reference="Track_R_1">
-    <mu1>1.5</mu1>
-    <mu2>1.5</mu2>
-    <self_collide>false</self_collide>
+  <gazebo reference="Wheel_Front_R_1">
+    <mu1>1.8</mu1>
+    <mu2>1.8</mu2>
+    <kp>1e6</kp>
+    <kd>100.0</kd>
   </gazebo>
-  <gazebo reference="Fix_Track_L">
-    <preserveFixedJoint>true</preserveFixedJoint>
-    <disableFixedJointLumping>true</disableFixedJointLumping>
+  <gazebo reference="Wheel_Rear_L_1">
+    <mu1>1.8</mu1>
+    <mu2>1.8</mu2>
+    <kp>1e6</kp>
+    <kd>100.0</kd>
   </gazebo>
-  <gazebo reference="Track_L_1">
-    <mu1>1.5</mu1>
-    <mu2>1.5</mu2>
-    <self_collide>false</self_collide>
-  </gazebo>
-  <gazebo reference="Fix_Flipper_Track_FR">
-    <preserveFixedJoint>true</preserveFixedJoint>
-    <disableFixedJointLumping>true</disableFixedJointLumping>
-  </gazebo>
-  <gazebo reference="Flipper_Track_FR_1">
-    <mu1>1.5</mu1>
-    <mu2>1.5</mu2>
-    <self_collide>false</self_collide>
-  </gazebo>
-  <gazebo reference="Fix_Flipper_Track_FL">
-    <preserveFixedJoint>true</preserveFixedJoint>
-    <disableFixedJointLumping>true</disableFixedJointLumping>
+  <gazebo reference="Wheel_Rear_R_1">
+    <mu1>1.8</mu1>
+    <mu2>1.8</mu2>
+    <kp>1e6</kp>
+    <kd>100.0</kd>
   </gazebo>
   <gazebo reference="Flipper_Track_FL_1">
-    <mu1>1.5</mu1>
-    <mu2>1.5</mu2>
+    <mu1>0.04</mu1>
+    <mu2>0.04</mu2>
     <self_collide>false</self_collide>
   </gazebo>
-  <gazebo reference="Fix_Flipper_Track_RR">
-    <preserveFixedJoint>true</preserveFixedJoint>
-    <disableFixedJointLumping>true</disableFixedJointLumping>
-  </gazebo>
-  <gazebo reference="Flipper_Track_RR_1">
-    <mu1>1.5</mu1>
-    <mu2>1.5</mu2>
+  <gazebo reference="Flipper_Track_FR_1">
+    <mu1>0.04</mu1>
+    <mu2>0.04</mu2>
     <self_collide>false</self_collide>
-  </gazebo>
-  <gazebo reference="Fix_Flipper_Track_RL">
-    <preserveFixedJoint>true</preserveFixedJoint>
-    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="Flipper_Track_RL_1">
-    <mu1>1.5</mu1>
-    <mu2>1.5</mu2>
+    <mu1>0.04</mu1>
+    <mu2>0.04</mu2>
+    <self_collide>false</self_collide>
+  </gazebo>
+  <gazebo reference="Flipper_Track_RR_1">
+    <mu1>0.04</mu1>
+    <mu2>0.04</mu2>
+    <self_collide>false</self_collide>
+  </gazebo>
+  <gazebo reference="Track_L_1">
+    <mu1>0.04</mu1>
+    <mu2>0.04</mu2>
+    <self_collide>false</self_collide>
+  </gazebo>
+  <gazebo reference="Track_R_1">
+    <mu1>0.04</mu1>
+    <mu2>0.04</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Fix_Depth_Camera">
+    <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
+  </gazebo>
+  <gazebo reference="Fix_LiDAR">
     <preserveFixedJoint>true</preserveFixedJoint>
     <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
@@ -6941,7 +6945,7 @@
       <update_rate>15</update_rate>
       <visualize>true</visualize>
       <topic>depth_camera</topic>
-      <ignition_frame_id>depth_camera_link</ignition_frame_id>
+      <gz_frame_id>depth_camera_link</gz_frame_id>
       <camera>
         <horizontal_fov>1.22</horizontal_fov>
         <image>
@@ -6962,10 +6966,6 @@
       </camera>
     </sensor>
   </gazebo>
-  <gazebo reference="Fix_LiDAR">
-    <preserveFixedJoint>true</preserveFixedJoint>
-    <disableFixedJointLumping>true</disableFixedJointLumping>
-  </gazebo>
   <gazebo reference="lidar_link">
     <sensor name="lidar_3d" type="gpu_lidar">
       <pose>0 0 0.0325 0 0 0</pose>
@@ -6973,7 +6973,7 @@
       <update_rate>10</update_rate>
       <visualize>true</visualize>
       <topic>lidar</topic>
-      <ignition_frame_id>lidar_scan_frame</ignition_frame_id>
+      <gz_frame_id>lidar_scan_frame</gz_frame_id>
       <lidar>
         <scan>
           <horizontal>
@@ -6985,12 +6985,12 @@
           <vertical>
             <samples>16</samples>
             <resolution>1</resolution>
-            <min_angle>-0.349066</min_angle>
+            <min_angle>-0.436332</min_angle>
             <max_angle>0.261799</max_angle>
           </vertical>
         </scan>
         <range>
-          <min>0.08</min>
+          <min>0.18</min>
           <max>8.0</max>
           <resolution>0.01</resolution>
         </range>
@@ -6998,82 +6998,18 @@
     </sensor>
   </gazebo>
   <gazebo>
-    <plugin filename="gz-sim-track-controller-system" name="gz::sim::systems::TrackController">
-      <link>Track_R_1</link>
-      <track_orientation>0 0 0</track_orientation>
-      <velocity_topic>/track_r/cmd_vel</velocity_topic>
-      <odometry_topic>/track_r/odometry</odometry_topic>
-      <odometry_publish_frequency>30</odometry_publish_frequency>
-      <min_velocity>-0.289</min_velocity>
-      <max_velocity>0.289</max_velocity>
-    </plugin>
-    <plugin filename="gz-sim-track-controller-system" name="gz::sim::systems::TrackController">
-      <link>Track_L_1</link>
-      <track_orientation>0 0 0</track_orientation>
-      <velocity_topic>/track_l/cmd_vel</velocity_topic>
-      <odometry_topic>/track_l/odometry</odometry_topic>
-      <odometry_publish_frequency>30</odometry_publish_frequency>
-      <min_velocity>-0.289</min_velocity>
-      <max_velocity>0.289</max_velocity>
-    </plugin>
-    <plugin filename="gz-sim-track-controller-system" name="gz::sim::systems::TrackController">
-      <link>Flipper_Track_FR_1</link>
-      <track_orientation>0 0 0</track_orientation>
-      <velocity_topic>/flipper_track_fr/cmd_vel</velocity_topic>
-      <odometry_topic>/flipper_track_fr/odometry</odometry_topic>
-      <odometry_publish_frequency>30</odometry_publish_frequency>
-      <min_velocity>-0.289</min_velocity>
-      <max_velocity>0.289</max_velocity>
-    </plugin>
-    <plugin filename="gz-sim-track-controller-system" name="gz::sim::systems::TrackController">
-      <link>Flipper_Track_FL_1</link>
-      <track_orientation>0 0 0</track_orientation>
-      <velocity_topic>/flipper_track_fl/cmd_vel</velocity_topic>
-      <odometry_topic>/flipper_track_fl/odometry</odometry_topic>
-      <odometry_publish_frequency>30</odometry_publish_frequency>
-      <min_velocity>-0.289</min_velocity>
-      <max_velocity>0.289</max_velocity>
-    </plugin>
-    <plugin filename="gz-sim-track-controller-system" name="gz::sim::systems::TrackController">
-      <link>Flipper_Track_RR_1</link>
-      <track_orientation>0 0 0</track_orientation>
-      <velocity_topic>/flipper_track_rr/cmd_vel</velocity_topic>
-      <odometry_topic>/flipper_track_rr/odometry</odometry_topic>
-      <odometry_publish_frequency>30</odometry_publish_frequency>
-      <min_velocity>-0.289</min_velocity>
-      <max_velocity>0.289</max_velocity>
-    </plugin>
-    <plugin filename="gz-sim-track-controller-system" name="gz::sim::systems::TrackController">
-      <link>Flipper_Track_RL_1</link>
-      <track_orientation>0 0 0</track_orientation>
-      <velocity_topic>/flipper_track_rl/cmd_vel</velocity_topic>
-      <odometry_topic>/flipper_track_rl/odometry</odometry_topic>
-      <odometry_publish_frequency>30</odometry_publish_frequency>
-      <min_velocity>-0.289</min_velocity>
-      <max_velocity>0.289</max_velocity>
-    </plugin>
-    <plugin filename="gz-sim-tracked-vehicle-system" name="gz::sim::systems::TrackedVehicle">
-      <left_track>
-        <link>Track_L_1</link>
-      </left_track>
-      <left_track>
-        <link>Flipper_Track_FL_1</link>
-      </left_track>
-      <left_track>
-        <link>Flipper_Track_RL_1</link>
-      </left_track>
-      <right_track>
-        <link>Track_R_1</link>
-      </right_track>
-      <right_track>
-        <link>Flipper_Track_FR_1</link>
-      </right_track>
-      <right_track>
-        <link>Flipper_Track_RR_1</link>
-      </right_track>
-      <tracks_separation>0.16</tracks_separation>
-      <track_height>0.069</track_height>
-      <steering_efficiency>0.5</steering_efficiency>
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>Rev_Wheel_Front_L</left_joint>
+      <left_joint>Rev_Wheel_Rear_L</left_joint>
+      <right_joint>Rev_Wheel_Front_R</right_joint>
+      <right_joint>Rev_Wheel_Rear_R</right_joint>
+      <wheel_separation>0.160</wheel_separation>
+      <wheel_radius>0.035</wheel_radius>
+      <max_linear_acceleration>1.5</max_linear_acceleration>
+      <min_linear_velocity>-0.289</min_linear_velocity>
+      <max_linear_velocity>0.289</max_linear_velocity>
+      <min_angular_velocity>-1.6</min_angular_velocity>
+      <max_angular_velocity>1.6</max_angular_velocity>
       <odom_publish_frequency>30</odom_publish_frequency>
       <topic>/cmd_vel</topic>
       <odom_topic>/odom</odom_topic>
@@ -7087,16 +7023,18 @@
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>Rev_CrossShaft_Front</joint_name>
       <topic>/flipper_front/cmd_pos</topic>
-      <p_gain>6.0</p_gain>
-      <i_gain>0.04</i_gain>
-      <d_gain>0.25</d_gain>
+      <initial_position>0.0</initial_position>
+      <p_gain>12.0</p_gain>
+      <i_gain>0.05</i_gain>
+      <d_gain>0.5</d_gain>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>Rev_CrossShaft_Rear</joint_name>
       <topic>/flipper_rear/cmd_pos</topic>
-      <p_gain>6.0</p_gain>
-      <i_gain>0.04</i_gain>
-      <d_gain>0.25</d_gain>
+      <initial_position>0.0</initial_position>
+      <p_gain>12.0</p_gain>
+      <i_gain>0.05</i_gain>
+      <d_gain>0.5</d_gain>
     </plugin>
   </gazebo>
 </robot>

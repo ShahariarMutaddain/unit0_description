@@ -21,7 +21,8 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import LaserScan, PointCloud2
+import numpy as np
 from std_msgs.msg import Bool, Float64, String
 
 
@@ -55,12 +56,34 @@ class AutonomousNavNode(Node):
 
         self.create_subscription(Bool, "/unit0/auto_enable", self.on_enable, 10)
         self.create_subscription(Odometry, "/odom", self.on_odom, 10)
+        self.create_subscription(LaserScan, "/lidar", self.on_scan, 10)
         self.create_subscription(LaserScan, "/lidar/scan", self.on_scan, 10)
+        self.create_subscription(PointCloud2, "/lidar/points", self.on_cloud, 10)
         self.create_subscription(String, "/terrain/status", self.on_terrain, 10)
         self.create_subscription(String, "/vision/detections", self.on_vision, 10)
 
+        self.last_logged_state = ""
+        self.cloud_front_min = 9.0
         self.create_timer(0.10, self.step)
         self.get_logger().info(f"unit0_autonomous_nav ready (auto_start={self.enabled})")
+
+    def on_cloud(self, msg: PointCloud2):
+        offs = {f.name: f.offset for f in msg.fields}
+        if not {"x", "y", "z"}.issubset(offs):
+            return
+        n_pts = msg.width * msg.height
+        if n_pts == 0:
+            return
+        buf = np.frombuffer(msg.data, dtype=np.uint8).reshape(n_pts, msg.point_step)
+        xs = buf[:, offs["x"]:offs["x"] + 4].view(np.float32).ravel()
+        ys = buf[:, offs["y"]:offs["y"] + 4].view(np.float32).ravel()
+        zs = buf[:, offs["z"]:offs["z"] + 4].view(np.float32).ravel()
+        valid = np.isfinite(xs) & np.isfinite(ys) & np.isfinite(zs)
+        xs, ys, zs = xs[valid], ys[valid], zs[valid]
+        zg = zs + 0.1785
+        # Obstacle hits directly ahead (height 0.06m..0.34m above ground -> K-Rails, Pinch Points, walls)
+        hit = (xs > 0.20) & (xs < 1.80) & (np.abs(ys) < 0.28) & (zg > 0.06) & (zg < 0.34)
+        self.cloud_front_min = float(np.min(xs[hit])) if np.any(hit) else 4.0
 
     def on_enable(self, msg: Bool):
         self.enabled = bool(msg.data)
@@ -146,39 +169,45 @@ class AutonomousNavNode(Node):
         else:
             self.target_note = "scanning"
 
+        eff_front = min(self.front_min, self.cloud_front_min)
+
         # State machine (note: cmd_vel_raw gets scaled by 0.40 inside pwm_limiter_node.py)
         if self.rx > 2.65 and green_seen and min(d["distance_m"] for d in green_seen) < 0.85:
             self.state = "GOAL_GREEN_SCAN"
             tw.linear.x = 0.0
             tw.angular.z = 0.90  # gentle scan to finish mapping goal bay
             self.send_flippers(0.0, 0.0)
-        elif self.front_min < 0.36:
+        elif eff_front < 0.38:
             self.state = "AVOID_OBSTACLE"
-            tw.linear.x = -0.10
-            tw.angular.z = 2.40 if self.left_avg >= self.right_avg else -2.40
+            tw.linear.x = -0.15
+            tw.angular.z = 2.60 if self.left_avg >= self.right_avg else -2.60
             self.send_flippers(0.15, 0.10)
-        elif red_near and overhead is None and self.front_min < 0.65:
+        elif red_near and overhead is None and eff_front < 0.68:
             self.state = "AVOID_PINCH_POINT"
             tw.linear.x = 0.25
-            tw.angular.z = 2.00 if self.left_avg >= self.right_avg else -2.00
+            tw.angular.z = 2.20 if self.left_avg >= self.right_avg else -2.20
             self.send_flippers(0.10, 0.10)
         elif krail is not None and krail < 0.48:
             self.state = "CROSS_KRAIL_10CM"
-            tw.linear.x = 0.55
+            tw.linear.x = 0.65
             tw.angular.z = 0.0
             self.send_flippers(0.55, 0.20)
         elif abs(slope) > 8.0:
             self.state = "CLIMB_15DEG_RAMP"
-            tw.linear.x = 0.65
+            tw.linear.x = 0.72
             tw.angular.z = 0.0
             self.send_flippers(0.24, 0.24)
         else:
             self.state = "EXPLORE_SLAM"
             # Mild centering away from closer side wall
             turn_bias = max(-1.5, min(1.5, 1.3 * (self.left_avg - self.right_avg)))
-            tw.linear.x = 0.60
+            tw.linear.x = 0.68
             tw.angular.z = turn_bias
             self.send_flippers(0.08, 0.08)
+
+        if self.state != self.last_logged_state:
+            self.get_logger().info(f"[AUTO] {self.state} | front={eff_front:.2f}m slope={slope:+.1f}d target={self.target_note}")
+            self.last_logged_state = self.state
 
         self.cmd_pub.publish(tw)
         self.status_pub.publish(String(data=json.dumps({

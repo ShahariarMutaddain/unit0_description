@@ -17,7 +17,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
 from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import LaserScan, PointCloud2
 from std_msgs.msg import String
 from tf2_ros import TransformBroadcaster
 
@@ -72,9 +72,45 @@ class LidarSlamMapper(Node):
         self.tf_br = TransformBroadcaster(self)
 
         self.create_subscription(Odometry, "/odom", self.on_odom, 10)
+        self.create_subscription(LaserScan, "/lidar", self.on_scan, 10)
         self.create_subscription(LaserScan, "/lidar/scan", self.on_scan, 10)
+        self.create_subscription(PointCloud2, "/lidar/points", self.on_cloud, 10)
         self.create_timer(0.4, self.publish_map)
         self.get_logger().info("unit0_lidar_slam_mapper active (publishing /map & map->odom TF)")
+
+    def on_cloud(self, msg: PointCloud2):
+        # Project 3D obstacle hits (0.04m..0.34m above ground) directly into occupancy grid
+        # so 10 cm K-Rails and Pinch Points are ALWAYS mapped even below horizontal LaserScan plane!
+        offs = {f.name: f.offset for f in msg.fields}
+        if not {"x", "y", "z"}.issubset(offs):
+            return
+        n_pts = msg.width * msg.height
+        if n_pts == 0:
+            return
+        buf = np.frombuffer(msg.data, dtype=np.uint8).reshape(n_pts, msg.point_step)
+        xs = buf[:, offs["x"]:offs["x"] + 4].view(np.float32).ravel()
+        ys = buf[:, offs["y"]:offs["y"] + 4].view(np.float32).ravel()
+        zs = buf[:, offs["z"]:offs["z"] + 4].view(np.float32).ravel()
+        valid = np.isfinite(xs) & np.isfinite(ys) & np.isfinite(zs)
+        xs, ys, zs = xs[valid], ys[valid], zs[valid]
+        dist = np.hypot(xs, ys)
+        z_g = zs + 0.1785  # relative to floor
+        # Mark walls / 10cm K-Rails / Pinch Points (ignore floor & far points)
+        obs = (dist > 0.20) & (dist < 4.5) & (z_g > 0.05) & (z_g < 0.34)
+        xs, ys = xs[obs][::6], ys[obs][::6]
+        cy, sy = math.cos(self.ryaw), math.sin(self.ryaw)
+        gx0, gy0 = self.world_to_grid(self.rx, self.ry)
+        for lx, ly in zip(xs, ys):
+            wx = self.rx + lx * cy - ly * sy
+            wy = self.ry + lx * sy + ly * cy
+            gx1, gy1 = self.world_to_grid(wx, wy)
+            if 0 <= gx1 < self.width and 0 <= gy1 < self.height:
+                self.log_odds[gy1, gx1] = min(5.0, self.log_odds[gy1, gx1] + 0.65)
+            # Clear free space midpoint
+            mx = (gx0 + gx1) // 2
+            my = (gy0 + gy1) // 2
+            if 0 <= mx < self.width and 0 <= my < self.height:
+                self.log_odds[my, mx] = max(-4.0, self.log_odds[my, mx] - 0.10)
 
     def world_to_grid(self, wx, wy):
         gx = int(round((wx - self.ox) / self.res))

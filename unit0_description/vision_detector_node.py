@@ -51,10 +51,31 @@ class VisionDetectorNode(Node):
         self.det_pub = self.create_publisher(String, "/vision/detections", 10)
         self.marker_pub = self.create_publisher(MarkerArray, "/vision/markers", 10)
 
+        self.create_subscription(Image, "/depth_camera/depth_image", self.on_depth, 10)
         self.create_subscription(Image, "/depth_camera/depth/image_raw", self.on_depth, 10)
+        self.create_subscription(Image, "/depth_camera/image", self.on_image, 10)
         self.create_subscription(Image, "/depth_camera/image_raw", self.on_image, 10)
         self.create_subscription(String, "/motor/pwm_status", self.on_pwm, 10)
-        self.get_logger().info("unit0_vision_detector ready on /depth_camera/image_raw")
+        self.got_frame = False
+        self.create_timer(0.15, self.refresh_wait_window)
+        self.get_logger().info("unit0_vision_detector ready on /depth_camera/image & /depth_camera/image_raw")
+
+    def refresh_wait_window(self):
+        if self.show_window and not self.got_frame:
+            try:
+                canvas = np.full((480, 640, 3), 28, dtype=np.uint8)
+                cv2.rectangle(canvas, (0, 0), (640, 36), (18, 22, 28), -1)
+                cv2.putText(canvas, f"unit_0 Computer Vision | {self.pwm_text}", (10, 24),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (235, 240, 245), 1, cv2.LINE_AA)
+                cv2.putText(canvas, "Waiting for Gazebo camera stream...", (140, 230),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.70, (120, 210, 255), 2, cv2.LINE_AA)
+                cv2.putText(canvas, "Topic: /depth_camera/image (or /image_raw)", (145, 265),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.52, (180, 190, 200), 1, cv2.LINE_AA)
+                cv2.imshow("unit_0 Computer Vision (40% PWM)", canvas)
+                cv2.waitKey(1)
+            except Exception as e:
+                self.get_logger().warn(f"CV window unavailable ({e}); disabling display")
+                self.show_window = False
 
     def on_pwm(self, msg: String):
         self.pwm_text = msg.data
@@ -82,6 +103,7 @@ class VisionDetectorNode(Node):
         return float(np.median(valid))
 
     def on_image(self, msg: Image):
+        self.got_frame = True
         bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
         ih, iw = bgr.shape[:2]

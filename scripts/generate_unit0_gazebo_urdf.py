@@ -2,17 +2,18 @@
 """
 Generate Gazebo Harmonic-ready URDF (`urdf/unit_0_gazebo.urdf`) from `urdf/unit_0.urdf`.
 
-Fixes & Features for Gazebo Harmonic (libsdformat14 / gz-sim8):
-- Adds valid tiny <inertial> to Track_R_Drive_Frame & Track_L_Drive_Frame (fixes Error Code 19)
-- Removes <mimic> tags in Gazebo SDF copy (gazebo_mimic_bridge.py drives all 16 mimic joints in RViz2)
-  eliminating Error Code 41 and preventing DART solver over-constraints
-- Adds <disableFixedJointLumping>true</disableFixedJointLumping> + <preserveFixedJoint>true</preserveFixedJoint>
-  on Fix_Depth_Camera and Fix_LiDAR so sensors stay properly mounted
-- Adds RGB-D camera sensor (/depth_camera/image, /depth_camera/depth_image, /depth_camera/camera_info)
-- Adds 16-ring 3D GPU LiDAR sensor (/lidar, /lidar/points)
-- Adds TrackController (40% PWM max_velocity = 0.289 m/s) + TrackedVehicle (/cmd_vel)
-- Adds JointPositionController on Rev_CrossShaft_Front & Rev_CrossShaft_Rear (40% PWM p_gain = 6.0)
-- Adds JointStatePublisher (/gz/joint_states)
+Key Gazebo Harmonic (gz-sim8 / DART) engineering fixes:
+- Uses `gz-sim-diff-drive-system` on the 4 real spinning wheel joints
+  (`Rev_Wheel_Front_L`, `Rev_Wheel_Rear_L`, `Rev_Wheel_Front_R`, `Rev_Wheel_Rear_R`),
+  which works 100% reliably on DART/ODE/Bullet (unlike TrackController fdir1 hacks on DART).
+- Sets the 4 powered wheel collision cylinders to radius 0.0350 m (mu=1.8) matching the
+  outer track envelope, while reducing fixed Track_{L,R}_1 collision boxes slightly (height 0.058 m,
+  mu=0.04) so the rover never drags or gets stuck on the floor.
+- Adds valid <inertial> to Track_{L,R}_Drive_Frame and strips <mimic> tags from the Gazebo copy.
+- Adds <preserveFixedJoint> + <disableFixedJointLumping> on Fix_Depth_Camera and Fix_LiDAR.
+- Caps DiffDrive velocity to 40% PWM (max_linear_velocity = 0.289 m/s, max_angular_velocity = 1.60 rad/s).
+- Configures 3D 16-ring GPU LiDAR (min range 0.18 m, -25 deg to +15 deg) to detect 10 cm K-Rails,
+  15 deg ramps, Pinch Points, and overhead Negotiate bars without chassis self-hits.
 """
 
 import xml.etree.ElementTree as ET
@@ -22,7 +23,8 @@ IN_URDF = Path("/home/adam/workspace/unit_0_ros2/urdf/unit_0.urdf")
 OUT_GZ_URDF = Path("/home/adam/workspace/unit_0_ros2/urdf/unit_0_gazebo.urdf")
 
 PWM_RATIO = 0.40
-MAX_TRACK_VEL_40_PWM = round(0.722 * PWM_RATIO, 3)  # 0.289 m/s (~200 RPM @ 40% PWM)
+MAX_LINEAR_VEL = round(0.722 * PWM_RATIO, 3)   # 0.289 m/s (~200 RPM @ 40% PWM)
+MAX_ANGULAR_VEL = round(4.00 * PWM_RATIO, 3)   # 1.600 rad/s (@ 40% PWM)
 
 
 def add_tiny_inertial(link_el, mass=0.005, i_val=1e-6):
@@ -41,41 +43,67 @@ def main():
     tree = ET.parse(IN_URDF)
     robot = tree.getroot()
 
-    # 1. Ensure Track_{L,R}_Drive_Frame have valid <inertial> so Gazebo keeps Track_{L,R}_Drive_Joint
+    wheel_links = {"Wheel_Front_R_1", "Wheel_Rear_R_1", "Wheel_Front_L_1", "Wheel_Rear_L_1"}
+    main_track_links = {"Track_R_1", "Track_L_1"}
+    flipper_track_links = {"Flipper_Track_FR_1", "Flipper_Track_FL_1", "Flipper_Track_RR_1", "Flipper_Track_RL_1"}
+
     for link in robot.findall("link"):
-        if link.attrib.get("name") in ("Track_R_Drive_Frame", "Track_L_Drive_Frame"):
+        lname = link.attrib.get("name", "")
+        if lname in ("Track_R_Drive_Frame", "Track_L_Drive_Frame"):
             add_tiny_inertial(link, mass=0.005, i_val=1e-6)
 
-    # 2. Remove <mimic> tags from Gazebo copy (gazebo_mimic_bridge.py mirrors them in RViz2)
+        # Make the 4 driven wheels touch the floor cleanly (R = 0.0350 m matching outer tread bottom)
+        if lname in wheel_links:
+            for col in link.findall("collision"):
+                cyl = col.find("geometry/cylinder")
+                if cyl is not None:
+                    cyl.attrib["radius"] = "0.035000"
+
+        # Slightly inset fixed main track box collision so wheels bear traction cleanly with zero drag
+        if lname in main_track_links:
+            for col in link.findall("collision"):
+                box = col.find("geometry/box")
+                if box is not None:
+                    sx, sy, sz = map(float, box.attrib["size"].split())
+                    box.attrib["size"] = f"{sx:.6f} {sy:.6f} {min(sz, 0.056):.6f}"
+                cyl = col.find("geometry/cylinder")
+                if cyl is not None:
+                    cyl.attrib["radius"] = f"{min(float(cyl.attrib['radius']), 0.028):.6f}"
+
+        # Keep flipper tracks slightly slick so they skid cleanly over 10 cm K-Rails
+        if lname in flipper_track_links:
+            for col in link.findall("collision"):
+                cyl = col.find("geometry/cylinder")
+                if cyl is not None:
+                    cyl.attrib["radius"] = f"{min(float(cyl.attrib['radius']), 0.023):.6f}"
+
+    # Remove <mimic> tags from Gazebo copy (gazebo_mimic_bridge.py mirrors them in RViz2)
     for joint in robot.findall("joint"):
         mim = joint.find("mimic")
         if mim is not None:
             joint.remove(mim)
 
-    track_configs = [
-        ("Fix_Track_R", "Track_R_1", "/track_r/cmd_vel", "/track_r/odometry"),
-        ("Fix_Track_L", "Track_L_1", "/track_l/cmd_vel", "/track_l/odometry"),
-        ("Fix_Flipper_Track_FR", "Flipper_Track_FR_1", "/flipper_track_fr/cmd_vel", "/flipper_track_fr/odometry"),
-        ("Fix_Flipper_Track_FL", "Flipper_Track_FL_1", "/flipper_track_fl/cmd_vel", "/flipper_track_fl/odometry"),
-        ("Fix_Flipper_Track_RR", "Flipper_Track_RR_1", "/flipper_track_rr/cmd_vel", "/flipper_track_rr/odometry"),
-        ("Fix_Flipper_Track_RL", "Flipper_Track_RL_1", "/flipper_track_rl/cmd_vel", "/flipper_track_rl/odometry"),
-    ]
+    # Wheel high grip friction vs slick track housing
+    for wl in sorted(wheel_links):
+        gz_wl = ET.SubElement(robot, "gazebo", {"reference": wl})
+        ET.SubElement(gz_wl, "mu1").text = "1.8"
+        ET.SubElement(gz_wl, "mu2").text = "1.8"
+        ET.SubElement(gz_wl, "kp").text = "1e6"
+        ET.SubElement(gz_wl, "kd").text = "100.0"
 
-    for fj_name, tlink_name, _, _ in track_configs:
+    for tl in sorted(main_track_links | flipper_track_links):
+        gz_tl = ET.SubElement(robot, "gazebo", {"reference": tl})
+        ET.SubElement(gz_tl, "mu1").text = "0.04"
+        ET.SubElement(gz_tl, "mu2").text = "0.04"
+        ET.SubElement(gz_tl, "self_collide").text = "false"
+
+    # Keep Depth Camera & LiDAR fixed links un-lumped so sensor poses match CAD frames exactly
+    for fj_name in ("Fix_Depth_Camera", "Fix_LiDAR"):
         gz_fj = ET.SubElement(robot, "gazebo", {"reference": fj_name})
         ET.SubElement(gz_fj, "preserveFixedJoint").text = "true"
         ET.SubElement(gz_fj, "disableFixedJointLumping").text = "true"
 
-        gz_tl = ET.SubElement(robot, "gazebo", {"reference": tlink_name})
-        ET.SubElement(gz_tl, "mu1").text = "1.5"
-        ET.SubElement(gz_tl, "mu2").text = "1.5"
-        ET.SubElement(gz_tl, "self_collide").text = "false"
-
-    # Depth Camera RGB-D sensor on depth_camera_link
-    gz_cam_fj = ET.SubElement(robot, "gazebo", {"reference": "Fix_Depth_Camera"})
-    ET.SubElement(gz_cam_fj, "preserveFixedJoint").text = "true"
-    ET.SubElement(gz_cam_fj, "disableFixedJointLumping").text = "true"
-
+    # RGB-D Depth Camera sensor on depth_camera_link
     gz_cam = ET.SubElement(robot, "gazebo", {"reference": "depth_camera_link"})
     cam_s = ET.SubElement(gz_cam, "sensor", {"name": "depth_camera", "type": "rgbd_camera"})
     ET.SubElement(cam_s, "pose").text = "0.014 0 0 0 0 0"
@@ -98,11 +126,7 @@ def main():
     ET.SubElement(d_clip_sub, "near").text = "0.05"
     ET.SubElement(d_clip_sub, "far").text = "6.0"
 
-    # 3D 16-ring GPU LiDAR on lidar_link (keep link un-lumped!)
-    gz_lid_fj = ET.SubElement(robot, "gazebo", {"reference": "Fix_LiDAR"})
-    ET.SubElement(gz_lid_fj, "preserveFixedJoint").text = "true"
-    ET.SubElement(gz_lid_fj, "disableFixedJointLumping").text = "true"
-
+    # 3D 16-ring GPU LiDAR on lidar_link (min range 0.18 m avoids self-hits, -25..+15 deg catches 10 cm K-Rails!)
     gz_lid = ET.SubElement(robot, "gazebo", {"reference": "lidar_link"})
     lid_s = ET.SubElement(gz_lid, "sensor", {"name": "lidar_3d", "type": "gpu_lidar"})
     ET.SubElement(lid_s, "pose").text = "0 0 0.0325 0 0 0"
@@ -121,51 +145,37 @@ def main():
     vert = ET.SubElement(scan, "vertical")
     ET.SubElement(vert, "samples").text = "16"
     ET.SubElement(vert, "resolution").text = "1"
-    ET.SubElement(vert, "min_angle").text = "-0.349066"
-    ET.SubElement(vert, "max_angle").text = "0.261799"
+    ET.SubElement(vert, "min_angle").text = "-0.436332"  # -25 deg down -> hits 10 cm K-Rails & ramps
+    ET.SubElement(vert, "max_angle").text = "0.261799"   # +15 deg up -> hits red Negotiate bars
     rng = ET.SubElement(lidar_el, "range")
-    ET.SubElement(rng, "min").text = "0.08"
+    ET.SubElement(rng, "min").text = "0.18"
     ET.SubElement(rng, "max").text = "8.0"
     ET.SubElement(rng, "resolution").text = "0.01"
 
-    # Gazebo Harmonic Vehicle & Joint Plugins (capped to 40% PWM)
+    # Gazebo Harmonic DiffDrive (bulletproof on DART/ODE!) + Flipper Position Controllers
     gz = ET.SubElement(robot, "gazebo")
 
-    for _, tlink_name, vel_topic, odom_topic in track_configs:
-        tc = ET.SubElement(gz, "plugin", {
-            "filename": "gz-sim-track-controller-system",
-            "name": "gz::sim::systems::TrackController",
-        })
-        ET.SubElement(tc, "link").text = tlink_name
-        ET.SubElement(tc, "track_orientation").text = "0 0 0"
-        ET.SubElement(tc, "velocity_topic").text = vel_topic
-        ET.SubElement(tc, "odometry_topic").text = odom_topic
-        ET.SubElement(tc, "odometry_publish_frequency").text = "30"
-        ET.SubElement(tc, "min_velocity").text = f"{-MAX_TRACK_VEL_40_PWM}"
-        ET.SubElement(tc, "max_velocity").text = f"{MAX_TRACK_VEL_40_PWM}"
-
-    tv = ET.SubElement(gz, "plugin", {
-        "filename": "gz-sim-tracked-vehicle-system",
-        "name": "gz::sim::systems::TrackedVehicle",
+    dd = ET.SubElement(gz, "plugin", {
+        "filename": "gz-sim-diff-drive-system",
+        "name": "gz::sim::systems::DiffDrive",
     })
-    for lt in ["Track_L_1", "Flipper_Track_FL_1", "Flipper_Track_RL_1"]:
-        el = ET.SubElement(tv, "left_track")
-        ET.SubElement(el, "link").text = lt
-    for rt in ["Track_R_1", "Flipper_Track_FR_1", "Flipper_Track_RR_1"]:
-        el = ET.SubElement(tv, "right_track")
-        ET.SubElement(el, "link").text = rt
-    for tag, text in [
-        ("tracks_separation", "0.16"),
-        ("track_height", "0.069"),
-        ("steering_efficiency", "0.5"),
-        ("odom_publish_frequency", "30"),
-        ("topic", "/cmd_vel"),
-        ("odom_topic", "/odom"),
-        ("tf_topic", "/gz_tf"),
-        ("frame_id", "odom"),
-        ("child_frame_id", "base_footprint"),
-    ]:
-        ET.SubElement(tv, tag).text = text
+    ET.SubElement(dd, "left_joint").text = "Rev_Wheel_Front_L"
+    ET.SubElement(dd, "left_joint").text = "Rev_Wheel_Rear_L"
+    ET.SubElement(dd, "right_joint").text = "Rev_Wheel_Front_R"
+    ET.SubElement(dd, "right_joint").text = "Rev_Wheel_Rear_R"
+    ET.SubElement(dd, "wheel_separation").text = "0.160"
+    ET.SubElement(dd, "wheel_radius").text = "0.035"
+    ET.SubElement(dd, "max_linear_acceleration").text = "1.5"
+    ET.SubElement(dd, "min_linear_velocity").text = f"{-MAX_LINEAR_VEL}"
+    ET.SubElement(dd, "max_linear_velocity").text = f"{MAX_LINEAR_VEL}"
+    ET.SubElement(dd, "min_angular_velocity").text = f"{-MAX_ANGULAR_VEL}"
+    ET.SubElement(dd, "max_angular_velocity").text = f"{MAX_ANGULAR_VEL}"
+    ET.SubElement(dd, "odom_publish_frequency").text = "30"
+    ET.SubElement(dd, "topic").text = "/cmd_vel"
+    ET.SubElement(dd, "odom_topic").text = "/odom"
+    ET.SubElement(dd, "tf_topic").text = "/gz_tf"
+    ET.SubElement(dd, "frame_id").text = "odom"
+    ET.SubElement(dd, "child_frame_id").text = "base_footprint"
 
     jsp = ET.SubElement(gz, "plugin", {
         "filename": "gz-sim-joint-state-publisher-system",
@@ -183,13 +193,14 @@ def main():
         })
         ET.SubElement(jpc, "joint_name").text = jn
         ET.SubElement(jpc, "topic").text = topic
-        ET.SubElement(jpc, "p_gain").text = "6.0"
-        ET.SubElement(jpc, "i_gain").text = "0.04"
-        ET.SubElement(jpc, "d_gain").text = "0.25"
+        ET.SubElement(jpc, "initial_position").text = "0.0"
+        ET.SubElement(jpc, "p_gain").text = "12.0"
+        ET.SubElement(jpc, "i_gain").text = "0.05"
+        ET.SubElement(jpc, "d_gain").text = "0.5"
 
     ET.indent(robot, space="  ")
     tree.write(OUT_GZ_URDF, encoding="unicode", xml_declaration=True)
-    print(f"Wrote {OUT_GZ_URDF} (zero mimic conflicts, all drive frames inertial, 40% PWM max={MAX_TRACK_VEL_40_PWM} m/s)")
+    print(f"Wrote {OUT_GZ_URDF} (DiffDrive DART-ready, 40% PWM max v={MAX_LINEAR_VEL} m/s, w={MAX_ANGULAR_VEL} rad/s)")
 
 
 if __name__ == "__main__":
