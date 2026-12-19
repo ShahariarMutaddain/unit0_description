@@ -17,7 +17,7 @@ def generate_launch_description():
             executable="vision_detector_node.py",
             name="unit0_vision_detector",
             output="screen",
-            parameters=[{"use_sim_time": True}],
+            parameters=[{"use_sim_time": True, "show_window": False}],
         ),
         Node(
             package="unit0_description",
@@ -31,7 +31,7 @@ def generate_launch_description():
             executable="lidar_slam_mapper.py",
             name="unit0_lidar_slam_mapper",
             output="screen",
-            parameters=[{"use_sim_time": True}],
+            parameters=[{"use_sim_time": True, "show_window": True}],
         ),
         Node(
             package="unit0_description",

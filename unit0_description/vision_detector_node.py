@@ -69,8 +69,25 @@ class VisionDetectorNode(Node):
         if self.show_window:
             self._init_cv_window()
         self.create_timer(0.15, self.refresh_wait_window)
+        self.create_timer(0.50, self.publish_wait_image)
         self.create_timer(2.0, self.log_heartbeat)
         self.get_logger().info("unit0_vision_detector ready on /depth_camera/image & /depth_camera/image_raw")
+
+    def publish_wait_image(self):
+        # Keep the Gazebo ImageDisplay panel alive even before the first sensor frame.
+        if self.got_frame:
+            return
+        canvas = np.full((480, 640, 3), 28, dtype=np.uint8)
+        cv2.rectangle(canvas, (0, 0), (640, 42), (18, 22, 28), -1)
+        cv2.putText(canvas, "unit_0 COMPUTER VISION", (14, 28),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.68, (235, 240, 245), 2, cv2.LINE_AA)
+        cv2.putText(canvas, "Waiting for Gazebo RGB-D frames...", (95, 230),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.68, (120, 210, 255), 2, cv2.LINE_AA)
+        cv2.putText(canvas, "Input: /depth_camera/image", (165, 265),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (180, 190, 200), 1, cv2.LINE_AA)
+        out = self.bridge.cv2_to_imgmsg(canvas, encoding="bgr8")
+        out.header.frame_id = "depth_camera_link"
+        self.img_pub.publish(out)
 
     def _init_cv_window(self):
         try:

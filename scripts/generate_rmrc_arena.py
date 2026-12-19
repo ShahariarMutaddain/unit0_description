@@ -130,6 +130,44 @@ def main():
         for k, v in extra.items():
             ET.SubElement(pl, k).text = v
 
+    # Gazebo Harmonic GUI: keep the 3D scene usable and put both camera feeds in
+    # explicitly-positioned floating widgets so they cannot open behind SLAM.
+    gui = ET.SubElement(world, "gui", {"fullscreen": "0"})
+    scene_view = ET.SubElement(gui, "plugin", {"filename": "MinimalScene", "name": "3D View"})
+    scene_ui = ET.SubElement(scene_view, "gz-gui")
+    ET.SubElement(scene_ui, "title").text = "3D View"
+    ET.SubElement(scene_ui, "property", {"type": "bool", "key": "showTitleBar"}).text = "false"
+    ET.SubElement(scene_ui, "property", {"type": "string", "key": "state"}).text = "docked"
+    ET.SubElement(scene_view, "engine").text = "ogre2"
+    ET.SubElement(scene_view, "scene").text = "scene"
+    ET.SubElement(scene_view, "ambient_light").text = "0.65 0.65 0.65"
+    ET.SubElement(scene_view, "background_color").text = "0.82 0.87 0.93"
+    ET.SubElement(scene_view, "camera_pose").text = "-4 0 3 0 0.5 0"
+
+    world_control = ET.SubElement(gui, "plugin", {"filename": "WorldControl", "name": "World control"})
+    control_ui = ET.SubElement(world_control, "gz-gui")
+    ET.SubElement(control_ui, "title").text = "World control"
+    ET.SubElement(control_ui, "property", {"type": "string", "key": "state"}).text = "floating"
+    ET.SubElement(world_control, "play_pause").text = "true"
+    ET.SubElement(world_control, "step").text = "true"
+    ET.SubElement(world_control, "start_paused").text = "false"
+    ET.SubElement(gui, "plugin", {"filename": "WorldStats", "name": "World stats"})
+    ET.SubElement(gui, "plugin", {"filename": "EntityTree", "name": "Entity tree"})
+
+    def add_image_display(name, title, topic, x, width, height):
+        display = ET.SubElement(gui, "plugin", {"filename": "ImageDisplay", "name": name})
+        ui = ET.SubElement(display, "gz-gui")
+        ET.SubElement(ui, "title").text = title
+        ET.SubElement(ui, "property", {"type": "string", "key": "state"}).text = "floating"
+        ET.SubElement(ui, "property", {"type": "double", "key": "width"}).text = str(width)
+        ET.SubElement(ui, "property", {"type": "double", "key": "height"}).text = str(height)
+        ET.SubElement(ui, "property", {"type": "double", "key": "x"}).text = str(x)
+        ET.SubElement(ui, "property", {"type": "double", "key": "y"}).text = "50"
+        ET.SubElement(display, "topic").text = topic
+
+    add_image_display("Unit0RawCamera", "unit_0 RGB-D Camera", "depth_camera/image", 20, 480, 360)
+    add_image_display("Unit0Vision", "unit_0 Computer Vision", "/vision/annotated_image", 520, 640, 500)
+
     # Lighting & Sky
     scene = ET.SubElement(world, "scene")
     ET.SubElement(scene, "ambient").text = "0.65 0.65 0.65 1"

@@ -11,6 +11,53 @@
     <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
       <render_engine>ogre2</render_engine>
     </plugin>
+    <gui fullscreen="0">
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui>
+          <title>3D View</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.65 0.65 0.65</ambient_light>
+        <background_color>0.82 0.87 0.93</background_color>
+        <camera_pose>-4 0 3 0 0.5 0</camera_pose>
+      </plugin>
+      <plugin filename="WorldControl" name="World control">
+        <gz-gui>
+          <title>World control</title>
+          <property type="string" key="state">floating</property>
+        </gz-gui>
+        <play_pause>true</play_pause>
+        <step>true</step>
+        <start_paused>false</start_paused>
+      </plugin>
+      <plugin filename="WorldStats" name="World stats" />
+      <plugin filename="EntityTree" name="Entity tree" />
+      <plugin filename="ImageDisplay" name="Unit0RawCamera">
+        <gz-gui>
+          <title>unit_0 RGB-D Camera</title>
+          <property type="string" key="state">floating</property>
+          <property type="double" key="width">480</property>
+          <property type="double" key="height">360</property>
+          <property type="double" key="x">20</property>
+          <property type="double" key="y">50</property>
+        </gz-gui>
+        <topic>depth_camera/image</topic>
+      </plugin>
+      <plugin filename="ImageDisplay" name="Unit0Vision">
+        <gz-gui>
+          <title>unit_0 Computer Vision</title>
+          <property type="string" key="state">floating</property>
+          <property type="double" key="width">640</property>
+          <property type="double" key="height">500</property>
+          <property type="double" key="x">520</property>
+          <property type="double" key="y">50</property>
+        </gz-gui>
+        <topic>/vision/annotated_image</topic>
+      </plugin>
+    </gui>
     <scene>
       <ambient>0.65 0.65 0.65 1</ambient>
       <background>0.82 0.87 0.93 1</background>

@@ -54,6 +54,8 @@ def generate_launch_description():
             "/depth_camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
             "/lidar@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
             "/lidar/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",
+            # Relay detector output back to Gazebo Transport for its built-in ImageDisplay panel.
+            "/vision/annotated_image@sensor_msgs/msg/Image]gz.msgs.Image",
         ],
     )
 
@@ -75,7 +77,7 @@ def generate_launch_description():
             executable="vision_detector_node.py",
             name="unit0_vision_detector",
             output="screen",
-            parameters=[{"use_sim_time": False, "show_window": True}],
+            parameters=[{"use_sim_time": False, "show_window": False}],
         ),
         Node(
             package="unit0_description",
