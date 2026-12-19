@@ -41,6 +41,8 @@ CLASS_DEFS = [
 class VisionDetectorNode(Node):
     def __init__(self):
         super().__init__("unit0_vision_detector")
+        self.declare_parameter("show_window", False)
+        self.show_window = bool(self.get_parameter("show_window").value)
         self.bridge = CvBridge()
         self.latest_depth = None
         self.pwm_text = "PWM=40%"
@@ -153,6 +155,14 @@ class VisionDetectorNode(Node):
         self.img_pub.publish(out_img)
         self.det_pub.publish(String(data=json.dumps(detections)))
         self.marker_pub.publish(ma)
+
+        if self.show_window:
+            try:
+                cv2.imshow("unit_0 Computer Vision (40% PWM)", bgr)
+                cv2.waitKey(1)
+            except Exception as e:
+                self.get_logger().warn(f"CV window unavailable ({e}); disabling display")
+                self.show_window = False
 
 
 def main():

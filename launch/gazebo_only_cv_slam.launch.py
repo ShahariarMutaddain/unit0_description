@@ -1,0 +1,109 @@
+from pathlib import Path
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from ament_index_python.packages import get_package_share_directory
+
+
+def generate_launch_description():
+    pkg_dir = Path(get_package_share_directory("unit0_description"))
+    gz_urdf_path = str(pkg_dir / "urdf" / "unit_0_gazebo.urdf")
+    world_path = str(pkg_dir / "worlds" / "rmrc_2026_arena.sdf")
+    gz_pkg = Path(get_package_share_directory("ros_gz_sim"))
+
+    pwm_arg = DeclareLaunchArgument(
+        "pwm_duty", default_value="0.40",
+        description="Motor PWM duty ratio (0.40 = 40% PWM output)",
+    )
+    auto_arg = DeclareLaunchArgument(
+        "auto_start", default_value="true",
+        description="Start autonomous SLAM exploration immediately",
+    )
+
+    gazebo = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(str(gz_pkg / "launch" / "gz_sim.launch.py")),
+        launch_arguments={"gz_args": f"-r {world_path}"}.items(),
+    )
+
+    spawn_robot = Node(
+        package="ros_gz_sim",
+        executable="create",
+        output="screen",
+        arguments=[
+            "-name", "unit_0",
+            "-file", gz_urdf_path,
+            "-x", "0.0", "-y", "-0.40", "-z", "0.06", "-Y", "0.0",
+        ],
+    )
+
+    bridge = Node(
+        package="ros_gz_bridge",
+        executable="parameter_bridge",
+        output="screen",
+        arguments=[
+            "/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist",
+            "/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry",
+            "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
+            "/gz/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model",
+            "/flipper_front/cmd_pos@std_msgs/msg/Float64]gz.msgs.Double",
+            "/flipper_rear/cmd_pos@std_msgs/msg/Float64]gz.msgs.Double",
+            "/depth_camera/image@sensor_msgs/msg/Image[gz.msgs.Image",
+            "/depth_camera/depth_image@sensor_msgs/msg/Image[gz.msgs.Image",
+            "/depth_camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+            "/lidar@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
+            "/lidar/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked",
+        ],
+        remappings=[
+            ("/depth_camera/image", "/depth_camera/image_raw"),
+            ("/depth_camera/depth_image", "/depth_camera/depth/image_raw"),
+            ("/lidar", "/lidar/scan"),
+        ],
+    )
+
+    return LaunchDescription([
+        pwm_arg,
+        auto_arg,
+        gazebo,
+        spawn_robot,
+        bridge,
+        Node(
+            package="unit0_description",
+            executable="pwm_limiter_node.py",
+            name="unit0_pwm_limiter",
+            output="screen",
+            parameters=[{"pwm_duty": LaunchConfiguration("pwm_duty")}],
+        ),
+        Node(
+            package="unit0_description",
+            executable="vision_detector_node.py",
+            name="unit0_vision_detector",
+            output="screen",
+            parameters=[{"use_sim_time": True, "show_window": True}],
+        ),
+        Node(
+            package="unit0_description",
+            executable="lidar_terrain_node.py",
+            name="unit0_lidar_terrain",
+            output="screen",
+            parameters=[{"use_sim_time": True}],
+        ),
+        Node(
+            package="unit0_description",
+            executable="lidar_slam_mapper.py",
+            name="unit0_lidar_slam_mapper",
+            output="screen",
+            parameters=[{"use_sim_time": True, "show_window": True}],
+        ),
+        Node(
+            package="unit0_description",
+            executable="autonomous_nav_node.py",
+            name="unit0_autonomous_nav",
+            output="screen",
+            parameters=[
+                {"use_sim_time": True},
+                {"auto_start": LaunchConfiguration("auto_start")},
+            ],
+        ),
+    ])

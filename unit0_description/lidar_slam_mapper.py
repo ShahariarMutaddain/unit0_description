@@ -11,6 +11,7 @@ Performs Bresenham log-odds raycasting from `/lidar/scan` + `/odom` pose:
 import json
 import math
 import numpy as np
+import cv2
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
@@ -45,11 +46,14 @@ def bresenham(x0, y0, x1, y1):
 class LidarSlamMapper(Node):
     def __init__(self):
         super().__init__("unit0_lidar_slam_mapper")
+        self.declare_parameter("show_window", False)
+        self.show_window = bool(self.get_parameter("show_window").value)
         self.res = 0.05
         self.width = 160    # 8.0 m
         self.height = 120   # 6.0 m
         self.ox = -1.8
         self.oy = -2.2
+        self.trail = []
 
         # Log-odds grid (0 = unknown, <0 = free, >0 = occupied)
         self.log_odds = np.zeros((self.height, self.width), dtype=np.float32)
@@ -145,6 +149,49 @@ class LidarSlamMapper(Node):
             "occupied_cells": occ_cnt,
             "explored_pct": round(pct, 1),
         })))
+
+        if self.show_window:
+            try:
+                gx_r, gy_r = self.world_to_grid(self.rx, self.ry)
+                if not self.trail or math.hypot(gx_r - self.trail[-1][0], gy_r - self.trail[-1][1]) >= 1.0:
+                    self.trail.append((gx_r, gy_r))
+                    if len(self.trail) > 600:
+                        self.trail.pop(0)
+                # Build crisp BGR map image (gray unknown, white free, dark walls)
+                img = np.full((self.height, self.width, 3), 128, dtype=np.uint8)
+                free_mask = grid == 0
+                free_soft = (grid > 0) & (grid < 45)
+                occ_mask = grid >= 55
+                img[free_mask | free_soft] = (238, 240, 242)
+                img[occ_mask] = (20, 22, 26)
+                img = np.flipud(img)
+                scale = 4
+                big = cv2.resize(img, (self.width * scale, self.height * scale), interpolation=cv2.INTER_NEAREST)
+
+                def to_px(gx, gy):
+                    return int(gx * scale), int((self.height - 1 - gy) * scale)
+
+                if len(self.trail) > 1:
+                    for p0, p1 in zip(self.trail[:-1], self.trail[1:]):
+                        cv2.line(big, to_px(*p0), to_px(*p1), (40, 190, 60), 2)
+
+                rp = to_px(gx_r, gy_r)
+                cv2.circle(big, rp, 7, (0, 180, 255), -1)
+                hx = int(rp[0] + 18 * math.cos(self.ryaw))
+                hy = int(rp[1] - 18 * math.sin(self.ryaw))
+                cv2.arrowedLine(big, rp, (hx, hy), (0, 90, 255), 3, tipLength=0.35)
+
+                cv2.rectangle(big, (0, 0), (big.shape[1], 30), (24, 28, 34), -1)
+                cv2.putText(
+                    big,
+                    f"SLAM Map | Explored: {pct:.1f}% | Cells: {known_cnt} | Pose: ({self.rx:+.2f},{self.ry:+.2f}m)",
+                    (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (235, 240, 245), 1, cv2.LINE_AA
+                )
+                cv2.imshow("unit_0 LiDAR SLAM Map", big)
+                cv2.waitKey(1)
+            except Exception as e:
+                self.get_logger().warn(f"SLAM window unavailable ({e}); disabling display")
+                self.show_window = False
 
 
 def main():
