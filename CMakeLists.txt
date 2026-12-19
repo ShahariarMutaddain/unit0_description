@@ -9,6 +9,11 @@ install(
 )
 
 install(
+  FILES unit0_description/image_message_utils.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+install(
   PROGRAMS
     unit0_description/rviz_sim_node.py
     unit0_description/teleop_panel.py

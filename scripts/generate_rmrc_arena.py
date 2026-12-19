@@ -15,7 +15,7 @@ import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-OUT_SDF = Path("/home/adam/workspace/unit_0_ros2/worlds/rmrc_2026_arena.sdf")
+OUT_SDF = Path(__file__).resolve().parent.parent / "worlds" / "rmrc_2026_arena.sdf"
 
 COLORS = {
     "wood":      ("0.72 0.53 0.32 1", "0.68 0.49 0.29 1"),
@@ -130,8 +130,8 @@ def main():
         for k, v in extra.items():
             ET.SubElement(pl, k).text = v
 
-    # Gazebo Harmonic GUI: keep the 3D scene usable and put both camera feeds in
-    # explicitly-positioned floating widgets so they cannot open behind SLAM.
+    # Gazebo Harmonic GUI: keep the 3D scene and both diagnostic feeds in the
+    # main Gazebo layout. Docked ImageDisplay panels do not float over the arena.
     gui = ET.SubElement(world, "gui", {"fullscreen": "0"})
     scene_view = ET.SubElement(gui, "plugin", {"filename": "MinimalScene", "name": "3D View"})
     scene_ui = ET.SubElement(scene_view, "gz-gui")
@@ -154,19 +154,20 @@ def main():
     ET.SubElement(gui, "plugin", {"filename": "WorldStats", "name": "World stats"})
     ET.SubElement(gui, "plugin", {"filename": "EntityTree", "name": "Entity tree"})
 
-    def add_image_display(name, title, topic, x, width, height):
+    def add_image_display(name, title, topic, width, height):
         display = ET.SubElement(gui, "plugin", {"filename": "ImageDisplay", "name": name})
         ui = ET.SubElement(display, "gz-gui")
         ET.SubElement(ui, "title").text = title
-        ET.SubElement(ui, "property", {"type": "string", "key": "state"}).text = "floating"
+        ET.SubElement(ui, "property", {"type": "bool", "key": "showTitleBar"}).text = "true"
+        ET.SubElement(ui, "property", {"type": "string", "key": "state"}).text = "docked"
         ET.SubElement(ui, "property", {"type": "double", "key": "width"}).text = str(width)
         ET.SubElement(ui, "property", {"type": "double", "key": "height"}).text = str(height)
-        ET.SubElement(ui, "property", {"type": "double", "key": "x"}).text = str(x)
-        ET.SubElement(ui, "property", {"type": "double", "key": "y"}).text = "50"
         ET.SubElement(display, "topic").text = topic
 
-    add_image_display("Unit0RawCamera", "unit_0 RGB-D Camera", "depth_camera/image", 20, 480, 360)
-    add_image_display("Unit0Vision", "unit_0 Computer Vision", "/vision/annotated_image", 520, 640, 500)
+    # Bound panel sizes so both feeds can sit in the dock area without taking
+    # over the scene view on a typical laptop display.
+    add_image_display("Unit0RawCamera", "unit_0 RGB-D Camera", "depth_camera/image", 360, 270)
+    add_image_display("Unit0Vision", "unit_0 Computer Vision", "/vision/annotated_image", 420, 315)
 
     # Lighting & Sky
     scene = ET.SubElement(world, "scene")

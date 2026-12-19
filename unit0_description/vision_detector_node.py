@@ -29,6 +29,12 @@ import rclpy
 from rclpy.node import Node
 from cv_bridge import CvBridge
 from sensor_msgs.msg import Image
+try:
+    # Works when imported as a package from the source tree.
+    from .image_message_utils import fill_bgr8_image_message
+except ImportError:
+    # The ament_cmake install places this helper beside the executable script.
+    from image_message_utils import fill_bgr8_image_message
 from std_msgs.msg import String, ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -85,7 +91,7 @@ class VisionDetectorNode(Node):
                     cv2.FONT_HERSHEY_SIMPLEX, 0.68, (120, 210, 255), 2, cv2.LINE_AA)
         cv2.putText(canvas, "Input: /depth_camera/image", (165, 265),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, (180, 190, 200), 1, cv2.LINE_AA)
-        out = self.bridge.cv2_to_imgmsg(canvas, encoding="bgr8")
+        out = fill_bgr8_image_message(Image(), canvas)
         out.header.frame_id = "depth_camera_link"
         self.img_pub.publish(out)
 
@@ -232,8 +238,10 @@ class VisionDetectorNode(Node):
         hud = f"unit_0 CV | Objects: {len(detections)} | {self.pwm_text}"
         cv2.putText(bgr, hud, (8, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 240, 245), 1, cv2.LINE_AA)
 
-        out_img = self.bridge.cv2_to_imgmsg(bgr, encoding="bgr8")
-        out_img.header = msg.header
+        # Build the outgoing ROS Image directly. This avoids cv_bridge's
+        # cvtype_to_name lookup, which raises KeyError for CV_8UC3 on some
+        # ROS Jazzy / OpenCV combinations even when the ndarray is valid.
+        out_img = fill_bgr8_image_message(Image(), bgr, header=msg.header)
         self.img_pub.publish(out_img)
         self.det_pub.publish(String(data=json.dumps(detections)))
         self.marker_pub.publish(ma)

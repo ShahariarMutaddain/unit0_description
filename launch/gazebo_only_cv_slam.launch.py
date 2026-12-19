@@ -34,7 +34,9 @@ def generate_launch_description():
         arguments=[
             "-name", "unit_0",
             "-file", gz_urdf_path,
-            "-x", "0.0", "-y", "-0.40", "-z", "0.06", "-Y", "0.0",
+            # base_footprint is 10.5 mm above the start-bay deck; the URDF's
+            # lowest wheel collision then lands on the deck's 10 mm top face.
+            "-x", "0.0", "-y", "-0.40", "-z", "0.0105", "-Y", "0.0",
         ],
     )
 

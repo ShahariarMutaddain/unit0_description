@@ -30,7 +30,8 @@ def generate_launch_description():
         arguments=[
             "-name", "unit_0",
             "-file", gz_urdf_path,
-            "-x", "0.0", "-y", "-0.40", "-z", "0.06", "-Y", "0.0",
+            # Place the lowest wheel collision on the start-bay deck.
+            "-x", "0.0", "-y", "-0.40", "-z", "0.0105", "-Y", "0.0",
         ],
     )
 

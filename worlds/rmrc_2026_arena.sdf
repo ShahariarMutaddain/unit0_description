@@ -38,22 +38,20 @@
       <plugin filename="ImageDisplay" name="Unit0RawCamera">
         <gz-gui>
           <title>unit_0 RGB-D Camera</title>
-          <property type="string" key="state">floating</property>
-          <property type="double" key="width">480</property>
-          <property type="double" key="height">360</property>
-          <property type="double" key="x">20</property>
-          <property type="double" key="y">50</property>
+          <property type="bool" key="showTitleBar">true</property>
+          <property type="string" key="state">docked</property>
+          <property type="double" key="width">360</property>
+          <property type="double" key="height">270</property>
         </gz-gui>
         <topic>depth_camera/image</topic>
       </plugin>
       <plugin filename="ImageDisplay" name="Unit0Vision">
         <gz-gui>
           <title>unit_0 Computer Vision</title>
-          <property type="string" key="state">floating</property>
-          <property type="double" key="width">640</property>
-          <property type="double" key="height">500</property>
-          <property type="double" key="x">520</property>
-          <property type="double" key="y">50</property>
+          <property type="bool" key="showTitleBar">true</property>
+          <property type="string" key="state">docked</property>
+          <property type="double" key="width">420</property>
+          <property type="double" key="height">315</property>
         </gz-gui>
         <topic>/vision/annotated_image</topic>
       </plugin>
