@@ -1155,7 +1155,6 @@
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.010" friction="0.020" />
-    <mimic joint="Track_R_Drive_Joint" multiplier="-1.000000" offset="0.000000" />
   </joint>
   <link name="motor_25ga_track_l_stator_link">
     <inertial>
@@ -1404,7 +1403,6 @@
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.010" friction="0.020" />
-    <mimic joint="Track_L_Drive_Joint" multiplier="-1.000000" offset="0.000000" />
   </joint>
   <link name="motor_25ga_flipper_front_stator_link">
     <inertial>
@@ -1611,7 +1609,6 @@
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.010" friction="0.020" />
-    <mimic joint="Rev_CrossShaft_Front" multiplier="-1.571429" offset="0.000000" />
   </joint>
   <link name="motor_25ga_flipper_rear_stator_link">
     <inertial>
@@ -1818,7 +1815,6 @@
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.010" friction="0.020" />
-    <mimic joint="Rev_CrossShaft_Rear" multiplier="-1.571429" offset="0.000000" />
   </joint>
   <link name="ibt2_1_link">
     <inertial>
@@ -2410,7 +2406,13 @@
     <child link="lidar_scan_frame" />
     <origin xyz="0.000000 0.000000 0.032500" rpy="0.000000 0.000000 0.000000" />
   </joint>
-  <link name="Track_R_Drive_Frame" />
+  <link name="Track_R_Drive_Frame">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.005000" />
+      <inertia ixx="1.00e-06" ixy="0" ixz="0" iyy="1.00e-06" iyz="0" izz="1.00e-06" />
+    </inertial>
+  </link>
   <joint name="Track_R_Drive_Joint" type="continuous">
     <parent link="base_link" />
     <child link="Track_R_Drive_Frame" />
@@ -2418,7 +2420,13 @@
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
   </joint>
-  <link name="Track_L_Drive_Frame" />
+  <link name="Track_L_Drive_Frame">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.005000" />
+      <inertia ixx="1.00e-06" ixy="0" ixz="0" iyy="1.00e-06" iyz="0" izz="1.00e-06" />
+    </inertial>
+  </link>
   <joint name="Track_L_Drive_Joint" type="continuous">
     <parent link="base_link" />
     <child link="Track_L_Drive_Frame" />
@@ -3226,7 +3234,6 @@
     <origin xyz="0.065000 -0.080000 0.042000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_R_Drive_Joint" multiplier="1.000000" offset="0.000000" />
   </joint>
   <link name="Drive_Sleeve_FR_1">
     <inertial>
@@ -3517,7 +3524,6 @@
     <origin xyz="-0.065000 -0.080000 0.042000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_R_Drive_Joint" multiplier="1.000000" offset="0.000000" />
   </joint>
   <link name="Drive_Sleeve_RR_1">
     <inertial>
@@ -3661,7 +3667,6 @@
     <origin xyz="0.065000 0.080000 0.042000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_L_Drive_Joint" multiplier="1.000000" offset="0.000000" />
   </joint>
   <link name="Drive_Sleeve_FL_1">
     <inertial>
@@ -3805,7 +3810,6 @@
     <origin xyz="-0.065000 0.080000 0.042000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_L_Drive_Joint" multiplier="1.000000" offset="0.000000" />
   </joint>
   <link name="Drive_Sleeve_RL_1">
     <inertial>
@@ -4655,7 +4659,6 @@
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_R_Drive_Joint" multiplier="1.500000" offset="0.000000" />
   </joint>
   <link name="Flipper_Wheel_2">
     <inertial>
@@ -4802,7 +4805,6 @@
     <origin xyz="0.098736 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_R_Drive_Joint" multiplier="1.500000" offset="0.000000" />
   </joint>
   <link name="Flipper_Front_L_1">
     <inertial>
@@ -5284,7 +5286,6 @@
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_L_Drive_Joint" multiplier="1.500000" offset="0.000000" />
   </joint>
   <link name="Flipper_Wheel_6">
     <inertial>
@@ -5431,7 +5432,6 @@
     <origin xyz="0.098736 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_L_Drive_Joint" multiplier="1.500000" offset="0.000000" />
   </joint>
   <link name="Flipper_CrossShaft_Rear_1">
     <inertial>
@@ -6102,7 +6102,6 @@
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_R_Drive_Joint" multiplier="1.500000" offset="0.000000" />
   </joint>
   <link name="Flipper_Wheel_5">
     <inertial>
@@ -6249,7 +6248,6 @@
     <origin xyz="-0.098736 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_R_Drive_Joint" multiplier="1.500000" offset="0.000000" />
   </joint>
   <link name="Flipper_Rear_L_1">
     <inertial>
@@ -6731,7 +6729,6 @@
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_L_Drive_Joint" multiplier="1.500000" offset="0.000000" />
   </joint>
   <link name="Flipper_Wheel_9">
     <inertial>
@@ -6878,10 +6875,10 @@
     <origin xyz="-0.098736 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
     <dynamics damping="0.050" friction="0.100" />
-    <mimic joint="Track_L_Drive_Joint" multiplier="1.500000" offset="0.000000" />
   </joint>
   <gazebo reference="Fix_Track_R">
     <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="Track_R_1">
     <mu1>1.5</mu1>
@@ -6890,6 +6887,7 @@
   </gazebo>
   <gazebo reference="Fix_Track_L">
     <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="Track_L_1">
     <mu1>1.5</mu1>
@@ -6898,6 +6896,7 @@
   </gazebo>
   <gazebo reference="Fix_Flipper_Track_FR">
     <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="Flipper_Track_FR_1">
     <mu1>1.5</mu1>
@@ -6906,6 +6905,7 @@
   </gazebo>
   <gazebo reference="Fix_Flipper_Track_FL">
     <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="Flipper_Track_FL_1">
     <mu1>1.5</mu1>
@@ -6914,6 +6914,7 @@
   </gazebo>
   <gazebo reference="Fix_Flipper_Track_RR">
     <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="Flipper_Track_RR_1">
     <mu1>1.5</mu1>
@@ -6922,6 +6923,7 @@
   </gazebo>
   <gazebo reference="Fix_Flipper_Track_RL">
     <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="Flipper_Track_RL_1">
     <mu1>1.5</mu1>
@@ -6930,6 +6932,7 @@
   </gazebo>
   <gazebo reference="Fix_Depth_Camera">
     <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="depth_camera_link">
     <sensor name="depth_camera" type="rgbd_camera">
@@ -6938,7 +6941,7 @@
       <update_rate>15</update_rate>
       <visualize>true</visualize>
       <topic>depth_camera</topic>
-      <gz_frame_id>depth_camera_link</gz_frame_id>
+      <ignition_frame_id>depth_camera_link</ignition_frame_id>
       <camera>
         <horizontal_fov>1.22</horizontal_fov>
         <image>
@@ -6959,8 +6962,9 @@
       </camera>
     </sensor>
   </gazebo>
-  <gazebo reference="Fix_LiDAR_System">
+  <gazebo reference="Fix_LiDAR">
     <preserveFixedJoint>true</preserveFixedJoint>
+    <disableFixedJointLumping>true</disableFixedJointLumping>
   </gazebo>
   <gazebo reference="lidar_link">
     <sensor name="lidar_3d" type="gpu_lidar">
@@ -6969,7 +6973,7 @@
       <update_rate>10</update_rate>
       <visualize>true</visualize>
       <topic>lidar</topic>
-      <gz_frame_id>lidar_scan_frame</gz_frame_id>
+      <ignition_frame_id>lidar_scan_frame</ignition_frame_id>
       <lidar>
         <scan>
           <horizontal>
@@ -7073,7 +7077,7 @@
       <odom_publish_frequency>30</odom_publish_frequency>
       <topic>/cmd_vel</topic>
       <odom_topic>/odom</odom_topic>
-      <tf_topic>/tf</tf_topic>
+      <tf_topic>/gz_tf</tf_topic>
       <frame_id>odom</frame_id>
       <child_frame_id>base_footprint</child_frame_id>
     </plugin>

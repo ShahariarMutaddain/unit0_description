@@ -2,12 +2,17 @@
 """
 Generate Gazebo Harmonic-ready URDF (`urdf/unit_0_gazebo.urdf`) from `urdf/unit_0.urdf`.
 
-Adds:
-- Gazebo Harmonic TrackController (40% PWM max_velocity = 0.29 m/s) + TrackedVehicle (/cmd_vel)
-- JointPositionController on Rev_CrossShaft_Front & Rev_CrossShaft_Rear (40% PWM p_gain = 6.0)
-- JointStatePublisher (/joint_states)
-- Depth_Camera RGB-D sensor (/depth_camera/image_raw, /depth_camera/depth/image_raw)
-- LiDAR_System 3D 16-ring gpu_lidar (/lidar, /lidar/points)
+Fixes & Features for Gazebo Harmonic (libsdformat14 / gz-sim8):
+- Adds valid tiny <inertial> to Track_R_Drive_Frame & Track_L_Drive_Frame (fixes Error Code 19)
+- Removes <mimic> tags in Gazebo SDF copy (gazebo_mimic_bridge.py drives all 16 mimic joints in RViz2)
+  eliminating Error Code 41 and preventing DART solver over-constraints
+- Adds <disableFixedJointLumping>true</disableFixedJointLumping> + <preserveFixedJoint>true</preserveFixedJoint>
+  on Fix_Depth_Camera and Fix_LiDAR so sensors stay properly mounted
+- Adds RGB-D camera sensor (/depth_camera/image, /depth_camera/depth_image, /depth_camera/camera_info)
+- Adds 16-ring 3D GPU LiDAR sensor (/lidar, /lidar/points)
+- Adds TrackController (40% PWM max_velocity = 0.289 m/s) + TrackedVehicle (/cmd_vel)
+- Adds JointPositionController on Rev_CrossShaft_Front & Rev_CrossShaft_Rear (40% PWM p_gain = 6.0)
+- Adds JointStatePublisher (/gz/joint_states)
 """
 
 import xml.etree.ElementTree as ET
@@ -20,9 +25,32 @@ PWM_RATIO = 0.40
 MAX_TRACK_VEL_40_PWM = round(0.722 * PWM_RATIO, 3)  # 0.289 m/s (~200 RPM @ 40% PWM)
 
 
+def add_tiny_inertial(link_el, mass=0.005, i_val=1e-6):
+    if link_el.find("inertial") is not None:
+        return
+    iner = ET.SubElement(link_el, "inertial")
+    ET.SubElement(iner, "origin", {"xyz": "0 0 0", "rpy": "0 0 0"})
+    ET.SubElement(iner, "mass", {"value": f"{mass:.6f}"})
+    ET.SubElement(iner, "inertia", {
+        "ixx": f"{i_val:.2e}", "ixy": "0", "ixz": "0",
+        "iyy": f"{i_val:.2e}", "iyz": "0", "izz": f"{i_val:.2e}",
+    })
+
+
 def main():
     tree = ET.parse(IN_URDF)
     robot = tree.getroot()
+
+    # 1. Ensure Track_{L,R}_Drive_Frame have valid <inertial> so Gazebo keeps Track_{L,R}_Drive_Joint
+    for link in robot.findall("link"):
+        if link.attrib.get("name") in ("Track_R_Drive_Frame", "Track_L_Drive_Frame"):
+            add_tiny_inertial(link, mass=0.005, i_val=1e-6)
+
+    # 2. Remove <mimic> tags from Gazebo copy (gazebo_mimic_bridge.py mirrors them in RViz2)
+    for joint in robot.findall("joint"):
+        mim = joint.find("mimic")
+        if mim is not None:
+            joint.remove(mim)
 
     track_configs = [
         ("Fix_Track_R", "Track_R_1", "/track_r/cmd_vel", "/track_r/odometry"),
@@ -36,6 +64,7 @@ def main():
     for fj_name, tlink_name, _, _ in track_configs:
         gz_fj = ET.SubElement(robot, "gazebo", {"reference": fj_name})
         ET.SubElement(gz_fj, "preserveFixedJoint").text = "true"
+        ET.SubElement(gz_fj, "disableFixedJointLumping").text = "true"
 
         gz_tl = ET.SubElement(robot, "gazebo", {"reference": tlink_name})
         ET.SubElement(gz_tl, "mu1").text = "1.5"
@@ -45,6 +74,8 @@ def main():
     # Depth Camera RGB-D sensor on depth_camera_link
     gz_cam_fj = ET.SubElement(robot, "gazebo", {"reference": "Fix_Depth_Camera"})
     ET.SubElement(gz_cam_fj, "preserveFixedJoint").text = "true"
+    ET.SubElement(gz_cam_fj, "disableFixedJointLumping").text = "true"
+
     gz_cam = ET.SubElement(robot, "gazebo", {"reference": "depth_camera_link"})
     cam_s = ET.SubElement(gz_cam, "sensor", {"name": "depth_camera", "type": "rgbd_camera"})
     ET.SubElement(cam_s, "pose").text = "0.014 0 0 0 0 0"
@@ -67,9 +98,11 @@ def main():
     ET.SubElement(d_clip_sub, "near").text = "0.05"
     ET.SubElement(d_clip_sub, "far").text = "6.0"
 
-    # 3D 16-ring GPU LiDAR on lidar_link (aligned with lidar_scan_frame at +0.0325 Z)
+    # 3D 16-ring GPU LiDAR on lidar_link (keep link un-lumped!)
     gz_lid_fj = ET.SubElement(robot, "gazebo", {"reference": "Fix_LiDAR"})
     ET.SubElement(gz_lid_fj, "preserveFixedJoint").text = "true"
+    ET.SubElement(gz_lid_fj, "disableFixedJointLumping").text = "true"
+
     gz_lid = ET.SubElement(robot, "gazebo", {"reference": "lidar_link"})
     lid_s = ET.SubElement(gz_lid, "sensor", {"name": "lidar_3d", "type": "gpu_lidar"})
     ET.SubElement(lid_s, "pose").text = "0 0 0.0325 0 0 0"
@@ -88,8 +121,8 @@ def main():
     vert = ET.SubElement(scan, "vertical")
     ET.SubElement(vert, "samples").text = "16"
     ET.SubElement(vert, "resolution").text = "1"
-    ET.SubElement(vert, "min_angle").text = "-0.349066"  # -20 deg down to analyze ramp/K-rails
-    ET.SubElement(vert, "max_angle").text = "0.261799"   # +15 deg up to detect negotiate bars
+    ET.SubElement(vert, "min_angle").text = "-0.349066"
+    ET.SubElement(vert, "max_angle").text = "0.261799"
     rng = ET.SubElement(lidar_el, "range")
     ET.SubElement(rng, "min").text = "0.08"
     ET.SubElement(rng, "max").text = "8.0"
@@ -128,7 +161,7 @@ def main():
         ("odom_publish_frequency", "30"),
         ("topic", "/cmd_vel"),
         ("odom_topic", "/odom"),
-        ("tf_topic", "/tf"),
+        ("tf_topic", "/gz_tf"),
         ("frame_id", "odom"),
         ("child_frame_id", "base_footprint"),
     ]:
@@ -150,14 +183,13 @@ def main():
         })
         ET.SubElement(jpc, "joint_name").text = jn
         ET.SubElement(jpc, "topic").text = topic
-        # 40% PWM proportional gain & integral cap
         ET.SubElement(jpc, "p_gain").text = "6.0"
         ET.SubElement(jpc, "i_gain").text = "0.04"
         ET.SubElement(jpc, "d_gain").text = "0.25"
 
     ET.indent(robot, space="  ")
     tree.write(OUT_GZ_URDF, encoding="unicode", xml_declaration=True)
-    print(f"Wrote {OUT_GZ_URDF} (40% PWM max track speed = {MAX_TRACK_VEL_40_PWM} m/s)")
+    print(f"Wrote {OUT_GZ_URDF} (zero mimic conflicts, all drive frames inertial, 40% PWM max={MAX_TRACK_VEL_40_PWM} m/s)")
 
 
 if __name__ == "__main__":

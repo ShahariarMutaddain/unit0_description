@@ -16,6 +16,9 @@ install(
     unit0_description/gazebo_mimic_bridge.py
     unit0_description/vision_detector_node.py
     unit0_description/lidar_terrain_node.py
+    unit0_description/lidar_slam_mapper.py
+    unit0_description/autonomous_nav_node.py
+    unit0_description/serial_monitor_node.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
