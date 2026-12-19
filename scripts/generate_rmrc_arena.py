@@ -144,6 +144,21 @@ def main():
     ET.SubElement(scene_view, "background_color").text = "0.82 0.87 0.93"
     ET.SubElement(scene_view, "camera_pose").text = "-4 0 3 0 0.5 0"
 
+    # MinimalScene supplies the viewport widget, but Harmonic also needs the
+    # scene manager to mirror simulation entities into its render scene. Keep
+    # both helper plugins tiny and title-free so they don't cover the viewport.
+    for filename, name in [
+        ("GzSceneManager", "Scene Manager"),
+        ("InteractiveViewControl", "Interactive view control"),
+    ]:
+        helper = ET.SubElement(gui, "plugin", {"filename": filename, "name": name})
+        helper_ui = ET.SubElement(helper, "gz-gui")
+        ET.SubElement(helper_ui, "property", {"type": "bool", "key": "resizable"}).text = "false"
+        ET.SubElement(helper_ui, "property", {"type": "double", "key": "width"}).text = "5"
+        ET.SubElement(helper_ui, "property", {"type": "double", "key": "height"}).text = "5"
+        ET.SubElement(helper_ui, "property", {"type": "string", "key": "state"}).text = "floating"
+        ET.SubElement(helper_ui, "property", {"type": "bool", "key": "showTitleBar"}).text = "false"
+
     world_control = ET.SubElement(gui, "plugin", {"filename": "WorldControl", "name": "World control"})
     control_ui = ET.SubElement(world_control, "gz-gui")
     ET.SubElement(control_ui, "title").text = "World control"

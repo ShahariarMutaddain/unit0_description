@@ -45,13 +45,13 @@ This launch starts the arena and robot, ROS-Gazebo bridge, 40% PWM limiter, RGB-
 ros2 launch unit0_description gazebo_only_cv_slam.launch.py auto_start:=false
 ```
 
-The launch does not start the keyboard teleop panel or serial monitor. For keyboard control, open another sourced terminal and run:
+`auto_start:=false` still spawns the robot and starts its sensors, but intentionally disables autonomous motion. The combined launch does **not** start keyboard teleop, so the rover will stay still until you start the teleop node. For immediate manual driving, open a second sourced terminal, run the command below, focus that terminal, then press `W` once; press `Space` to stop:
 
 ```bash
 ros2 run unit0_description teleop_panel.py
 ```
 
-Controls in that terminal:
+Controls in the teleop terminal:
 
 | Key | Action |
 |---|---|
@@ -64,17 +64,17 @@ Controls in that terminal:
 | `R` | Reset both flippers |
 | `Q` | Quit the teleop node |
 
-Drive commands are passed through the launch's 40% PWM limiter. With the default autonomous startup, press `N` once to pause autonomy for manual driving and again to resume. With `auto_start:=false`, the teleop panel initially assumes autonomy is on: a first `N` re-sends OFF and a second `N` enables it. Pressing a drive key also sends OFF before manual motion.
+Drive commands are passed through the launch's 40% PWM limiter. With the default autonomous startup, press `N` once to pause autonomy for manual driving and again to resume. With `auto_start:=false`, the teleop panel initially assumes autonomy is on: a first `N` re-sends OFF and a second `N` enables it. Pressing a drive key also sends OFF before manual motion, so `W` is the direct first movement command in manual mode.
 
 ## Expected Gazebo and SLAM displays
 
-The world opens Gazebo Sim unpaused with its configured docked ImageDisplay panels. The `3D View` (`MinimalScene`) remains enabled; the two camera panels use Gazebo Harmonic's documented `state=docked` layout rather than free-floating windows over the arena ([Gazebo Harmonic SDF worlds](https://gazebosim.org/docs/harmonic/sdf_worlds/)):
+The world opens Gazebo Sim unpaused with its configured docked ImageDisplay panels. The viewport is declared as `MinimalScene` and followed by Harmonic's `GzSceneManager` and `InteractiveViewControl` GUI plugins; the manager is what mirrors simulation entities into the rendered scene. The RGB-D and Computer Vision ImageDisplay panels remain `state=docked` in the side dock, not floating over the 3D view, following the official [Gazebo Harmonic SDF world guide](https://gazebosim.org/docs/harmonic/sdf_worlds/) and [Gazebo Sim 8 minimal-scene example](https://github.com/gazebosim/gz-sim/blob/gz-sim8/examples/worlds/minimal_scene.sdf):
 
 - **`unit_0 RGB-D Camera`** displays Gazebo Transport topic `depth_camera/image` (raw color image).
 - **`unit_0 Computer Vision`** displays `/vision/annotated_image` (detector overlay). Before the first camera frame, the detector publishes a “Waiting for Gazebo RGB-D frames...” placeholder; after frames arrive it shows the annotated feed.
 - **`unit_0 LiDAR SLAM Map`** is a separate OpenCV window from the mapper. `/map` and `/slam/status` are published even if a GUI window cannot open.
 
-The `gazebo_only_cv_slam.launch.py` launch bridges the annotated ROS image back to Gazebo for the Computer Vision panel. The detector's own OpenCV display is intentionally disabled in this launch to avoid a duplicate image window. The world camera starts at `(-4, 0, 3)` m with a `0.5` rad pitch, aimed down the course toward its center; the launch places the rover in the start bay at `(x=0, y=-0.40, z=0.0105)` m with zero yaw. The spawn height is derived from the URDF collision envelope: the lowest wheel is nominally at the deck top (`z=0.010` m) and the start-bay floor top is also `z=0.010` m. If the image windows appear outside Gazebo, confirm the `3D View` is visible in the Gazebo main window and that no custom `--gui-config` is overriding the SDF GUI layout.
+The `gazebo_only_cv_slam.launch.py` launch bridges the annotated ROS image back to Gazebo for the Computer Vision panel. The detector's own OpenCV display is intentionally disabled in this launch to avoid a duplicate image window. The world camera starts at `(-4, 0, 3)` m with a `0.5` rad pitch, aimed down the course toward its center; the launch places the rover in the start bay at `(x=0, y=-0.40, z=0.0105)` m with zero yaw. The spawn height is derived from the URDF collision envelope: the lowest wheel is nominally at the deck top (`z=0.010` m) and the start-bay floor top is also `z=0.010` m. If the image windows appear outside Gazebo, confirm the `3D View` is present in the Gazebo main window and that no custom `--gui-config` is overriding the SDF GUI layout.
 
 ## Supported split, multi-terminal workflow
 
@@ -109,5 +109,5 @@ For the split workflow, check `/depth_camera/image_raw` instead of `/depth_camer
 
 - **No raw camera frames:** confirm the Gazebo world is open and not paused, then check `ros2 topic hz /depth_camera/image` (combined launch) or `/depth_camera/image_raw` (split launch). The detector logs `[CV] 0 camera frames received yet on /depth_camera/image (check Gazebo sensors)` while waiting. The Gazebo raw panel uses Gazebo topic `depth_camera/image`.
 - **No annotated Computer Vision output:** check `ros2 topic hz /vision/annotated_image` and confirm the `unit0_vision_detector` node is running (`ros2 node list`). Its waiting placeholder should be published even before raw frames arrive. Both the placeholder and annotated frames are serialized as tightly packed `bgr8` ROS `Image` messages directly, avoiding a Jazzy `cv_bridge.cv2_to_imgmsg` compatibility failure. If ROS messages are present but Gazebo's panel is blank, use the combined launch or the supported split workflow: both bridge `/vision/annotated_image` to Gazebo and use the world ImageDisplay panel configured for that topic.
-- **Rover not visible in the 3D view:** the expected spawn is `(0, -0.40, 0.0105)` m, yaw `0`, on the start-bay deck. Verify the model is listed in Gazebo's Entity Tree, then select `3D View` and reset the camera if the GUI was manually reoriented. The world SDF keeps the `MinimalScene` plugin enabled and docks both image feeds so they do not open as large top-level overlays.
+- **Rover not visible in the 3D view:** the expected spawn is `(0, -0.40, 0.0105)` m, yaw `0`, on the start-bay deck. Entity Tree presence confirms the model was accepted by the simulator, but not that it was inserted into the render scene. The world therefore declares `GzSceneManager` after `MinimalScene`, as required by Gazebo Harmonic's documented scene setup. If the viewport is still blank on a rebuilt workspace, check for `--gui-config` overrides or GUI/render-plugin load errors, then select `3D View` and reset its camera if it was manually reoriented. Both image panels stay docked so they do not float over the arena.
 - **No SLAM view or a static map:** the combined and split launchers set the mapper's `show_window` parameter true; the OpenCV window needs a desktop GUI. Check `ros2 topic hz /odom`, the active launch's LiDAR name (`/lidar` combined, `/lidar/scan` split), `ros2 topic hz /map`, and `ros2 topic echo /slam/status --once`. For the split RViz view, keep terminals 1, 2, and 4 running; the configured RViz map display subscribes to `/map`.
