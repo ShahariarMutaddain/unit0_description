@@ -20,6 +20,9 @@ Publishes:
 """
 
 import json
+import shutil
+import subprocess
+import time
 import numpy as np
 import cv2
 import rclpy
@@ -57,11 +60,43 @@ class VisionDetectorNode(Node):
         self.create_subscription(Image, "/depth_camera/image_raw", self.on_image, 10)
         self.create_subscription(String, "/motor/pwm_status", self.on_pwm, 10)
         self.got_frame = False
+        self.frame_count = 0
+        self.last_log_t = time.monotonic()
+        self.last_save_t = 0.0
+        self.win_name = "unit_0 Computer Vision (40% PWM)"
+        self.win_ready = False
+        self.fallback_proc = None
+        if self.show_window:
+            self._init_cv_window()
         self.create_timer(0.15, self.refresh_wait_window)
+        self.create_timer(2.0, self.log_heartbeat)
         self.get_logger().info("unit0_vision_detector ready on /depth_camera/image & /depth_camera/image_raw")
 
+    def _init_cv_window(self):
+        try:
+            cv2.startWindowThread()
+            cv2.namedWindow(self.win_name, cv2.WINDOW_NORMAL)
+            cv2.resizeWindow(self.win_name, 800, 600)
+            self.win_ready = True
+        except Exception as e:
+            self.get_logger().warn(f"OpenCV GUI failed ({e}); launching rqt_image_view fallback")
+            self.show_window = False
+            if shutil.which("ros2") and self.fallback_proc is None:
+                try:
+                    self.fallback_proc = subprocess.Popen(
+                        ["ros2", "run", "rqt_image_view", "rqt_image_view", "/vision/annotated_image"]
+                    )
+                except Exception:
+                    pass
+
+    def log_heartbeat(self):
+        if not self.got_frame:
+            self.get_logger().warn("[CV] 0 camera frames received yet on /depth_camera/image (check Gazebo sensors)")
+        else:
+            self.get_logger().info(f"[CV] Streaming OK: {self.frame_count} frames received")
+
     def refresh_wait_window(self):
-        if self.show_window and not self.got_frame:
+        if self.show_window and self.win_ready and not self.got_frame:
             try:
                 canvas = np.full((480, 640, 3), 28, dtype=np.uint8)
                 cv2.rectangle(canvas, (0, 0), (640, 36), (18, 22, 28), -1)
@@ -69,13 +104,20 @@ class VisionDetectorNode(Node):
                             cv2.FONT_HERSHEY_SIMPLEX, 0.55, (235, 240, 245), 1, cv2.LINE_AA)
                 cv2.putText(canvas, "Waiting for Gazebo camera stream...", (140, 230),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.70, (120, 210, 255), 2, cv2.LINE_AA)
-                cv2.putText(canvas, "Topic: /depth_camera/image (or /image_raw)", (145, 265),
+                cv2.putText(canvas, "Topic: /depth_camera/image", (195, 265),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.52, (180, 190, 200), 1, cv2.LINE_AA)
-                cv2.imshow("unit_0 Computer Vision (40% PWM)", canvas)
+                cv2.imshow(self.win_name, canvas)
                 cv2.waitKey(1)
             except Exception as e:
-                self.get_logger().warn(f"CV window unavailable ({e}); disabling display")
+                self.get_logger().warn(f"CV window unavailable ({e}); trying rqt_image_view fallback")
                 self.show_window = False
+                if shutil.which("ros2") and self.fallback_proc is None:
+                    try:
+                        self.fallback_proc = subprocess.Popen(
+                            ["ros2", "run", "rqt_image_view", "rqt_image_view", "/vision/annotated_image"]
+                        )
+                    except Exception:
+                        pass
 
     def on_pwm(self, msg: String):
         self.pwm_text = msg.data
@@ -104,6 +146,7 @@ class VisionDetectorNode(Node):
 
     def on_image(self, msg: Image):
         self.got_frame = True
+        self.frame_count += 1
         bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
         ih, iw = bgr.shape[:2]
@@ -178,13 +221,28 @@ class VisionDetectorNode(Node):
         self.det_pub.publish(String(data=json.dumps(detections)))
         self.marker_pub.publish(ma)
 
-        if self.show_window:
+        now = time.monotonic()
+        if now - self.last_save_t > 1.0:
+            self.last_save_t = now
             try:
-                cv2.imshow("unit_0 Computer Vision (40% PWM)", bgr)
+                cv2.imwrite("/tmp/unit0_cv_latest.jpg", bgr)
+            except Exception:
+                pass
+
+        if self.show_window and self.win_ready:
+            try:
+                cv2.imshow(self.win_name, bgr)
                 cv2.waitKey(1)
             except Exception as e:
-                self.get_logger().warn(f"CV window unavailable ({e}); disabling display")
+                self.get_logger().warn(f"CV window unavailable ({e}); switching to rqt_image_view")
                 self.show_window = False
+                if shutil.which("ros2") and self.fallback_proc is None:
+                    try:
+                        self.fallback_proc = subprocess.Popen(
+                            ["ros2", "run", "rqt_image_view", "rqt_image_view", "/vision/annotated_image"]
+                        )
+                    except Exception:
+                        pass
 
 
 def main():

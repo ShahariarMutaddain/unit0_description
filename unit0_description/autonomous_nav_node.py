@@ -81,9 +81,10 @@ class AutonomousNavNode(Node):
         valid = np.isfinite(xs) & np.isfinite(ys) & np.isfinite(zs)
         xs, ys, zs = xs[valid], ys[valid], zs[valid]
         zg = zs + 0.1785
-        # Obstacle hits directly ahead (height 0.06m..0.34m above ground -> K-Rails, Pinch Points, walls)
-        hit = (xs > 0.20) & (xs < 1.80) & (np.abs(ys) < 0.28) & (zg > 0.06) & (zg < 0.34)
-        self.cloud_front_min = float(np.min(xs[hit])) if np.any(hit) else 4.0
+        # Only treat tall VERTICAL barriers/walls (0.17..0.24 m above floor) as blocking walls!
+        # Low <=0.13 m K-Rails and rising 15-deg ramps are CLIMBABLE, and >=0.24 m overhead bars fit above rover.
+        wall = (xs > 0.20) & (xs < 1.50) & (np.abs(ys) < 0.26) & (zg > 0.165) & (zg < 0.24)
+        self.cloud_front_min = float(np.min(xs[wall])) if np.any(wall) else 4.0
 
     def on_enable(self, msg: Bool):
         self.enabled = bool(msg.data)
@@ -150,9 +151,13 @@ class AutonomousNavNode(Node):
         krail = self.terrain.get("nearest_krail_m")
         overhead = self.terrain.get("overhead_bar_m")
 
+        # Ignore overhead red Negotiate bars (bounding box center in upper 48% of 480px camera frame)
         red_near = [
             d for d in self.detections
-            if d.get("class") == "RED_OBSTACLE" and d.get("distance_m") is not None and d["distance_m"] < 0.70
+            if d.get("class") == "RED_OBSTACLE"
+            and d.get("distance_m") is not None
+            and d["distance_m"] < 0.58
+            and (d["bbox_px"][1] + 0.5 * d["bbox_px"][3]) > 230
         ]
         green_seen = [
             d for d in self.detections
@@ -177,33 +182,33 @@ class AutonomousNavNode(Node):
             tw.linear.x = 0.0
             tw.angular.z = 0.90  # gentle scan to finish mapping goal bay
             self.send_flippers(0.0, 0.0)
-        elif eff_front < 0.38:
-            self.state = "AVOID_OBSTACLE"
+        elif self.cloud_front_min < 0.32 or self.front_min < 0.26:
+            self.state = "AVOID_WALL"
             tw.linear.x = -0.15
-            tw.angular.z = 2.60 if self.left_avg >= self.right_avg else -2.60
+            tw.angular.z = 2.80 if self.left_avg >= self.right_avg else -2.80
             self.send_flippers(0.15, 0.10)
-        elif red_near and overhead is None and eff_front < 0.68:
+        elif red_near and overhead is None and self.cloud_front_min < 0.55:
             self.state = "AVOID_PINCH_POINT"
-            tw.linear.x = 0.25
+            tw.linear.x = 0.30
             tw.angular.z = 2.20 if self.left_avg >= self.right_avg else -2.20
             self.send_flippers(0.10, 0.10)
-        elif krail is not None and krail < 0.48:
+        elif krail is not None and krail < 0.55:
             self.state = "CROSS_KRAIL_10CM"
-            tw.linear.x = 0.65
+            tw.linear.x = 0.722  # full 40% PWM climb thrust (0.289 m/s)
             tw.angular.z = 0.0
-            self.send_flippers(0.55, 0.20)
-        elif abs(slope) > 8.0:
+            self.send_flippers(0.48, 0.18)
+        elif abs(slope) > 6.0:
             self.state = "CLIMB_15DEG_RAMP"
-            tw.linear.x = 0.72
+            tw.linear.x = 0.722
             tw.angular.z = 0.0
-            self.send_flippers(0.24, 0.24)
+            self.send_flippers(0.22, 0.22)
         else:
             self.state = "EXPLORE_SLAM"
             # Mild centering away from closer side wall
-            turn_bias = max(-1.5, min(1.5, 1.3 * (self.left_avg - self.right_avg)))
-            tw.linear.x = 0.68
+            turn_bias = max(-1.2, min(1.2, 1.0 * (self.left_avg - self.right_avg)))
+            tw.linear.x = 0.722  # full 40% PWM (0.289 m/s)
             tw.angular.z = turn_bias
-            self.send_flippers(0.08, 0.08)
+            self.send_flippers(0.12, 0.08)
 
         if self.state != self.last_logged_state:
             self.get_logger().info(f"[AUTO] {self.state} | front={eff_front:.2f}m slope={slope:+.1f}d target={self.target_note}")

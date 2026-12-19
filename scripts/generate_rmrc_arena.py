@@ -75,6 +75,21 @@ def add_cyl(link, name, pose, radius, length, color_key, collision=True):
         ET.SubElement(cc, "length").text = f"{length:.5f}"
 
 
+def add_krail_with_ramps(link, prefix, cx, cy, z_base, length_y=0.76, height=0.100, yaw=0.0):
+    """10 cm high RMRC K-Rail with realistic climbable approach/exit wedges for 4WD/tracked climbing."""
+    add_box(link, f"{prefix}_top", (cx, cy, z_base + 0.5 * height, 0, 0, yaw), (0.06, length_y, height), "wood")
+    wedge_len = 0.22
+    wedge_pitch = math.atan2(height, wedge_len)
+    hyp = math.hypot(wedge_len, height)
+    dx_off = 0.03 + 0.5 * wedge_len
+    cos_y, sin_y = math.cos(yaw), math.sin(yaw)
+    for side, sgn in [("in", -1.0), ("out", 1.0)]:
+        wx = cx + sgn * dx_off * cos_y
+        wy = cy + sgn * dx_off * sin_y
+        pitch = -wedge_pitch if sgn < 0 else wedge_pitch
+        add_box(link, f"{prefix}_{side}", (wx, wy, z_base + 0.5 * height - 0.010, 0, pitch, yaw), (hyp, length_y, 0.020), "plywood")
+
+
 def add_slatted_fence(link, prefix, p0, p1, height=0.32):
     x0, y0 = p0
     x1, y1 = p1
@@ -159,18 +174,18 @@ def main():
     mid_z = 0.005 + 0.45 * math.tan(slope_rad)
     peak_z = 0.010 + 0.90 * math.tan(slope_rad)
 
-    # Lane A (South, Y = -0.80 .. 0.00): +15 deg ramp up (0.60..1.50), -15 deg ramp down (1.50..2.40)
+    # Lane A (South, Y = -0.80 .. 0.00): +15 deg ramp up (0.60..1.50), flat crest pad, -15 deg ramp down
     add_box(link, "laneA_ramp_up",   (1.05, -0.40, mid_z, 0, -slope_rad, 0), (ramp_len, 0.78, 0.020), "plywood")
     add_box(link, "laneA_ramp_down", (1.95, -0.40, mid_z, 0,  slope_rad, 0), (ramp_len, 0.78, 0.020), "plywood")
-    # 10 cm high K-Rail hurdles on Lane A (across ramp crest & base)
-    add_box(link, "laneA_krail_crest", (1.50, -0.40, peak_z + 0.045, 0, 0, 0), (0.045, 0.76, 0.100), "wood")
-    # Red Negotiate overhead bar over Lane A exit (Z = 0.27 m above floor -> 18.9 cm rover clears underneath!)
+    # 10 cm high K-Rail hurdle with climbable approach/exit wedges across the ramp crest
+    add_krail_with_ramps(link, "laneA_krail_crest", 1.50, -0.40, peak_z - 0.005, length_y=0.76, height=0.075)
+    # Red Negotiate overhead bar over Lane A exit (Z = 0.275 m above floor -> 18.9 cm rover clears underneath!)
     add_box(link, "laneA_negotiate_bar", (2.35, -0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
 
-    # Lane B (North, Y = 0.00 .. +0.80): Flat + K-Rails (10 cm high) + Red Pinch Points + Green/Blue targets
+    # Lane B (North, Y = 0.00 .. +0.80): Flat + climbable 10 cm K-Rails + Red Pinch Points + Green/Blue targets
     add_box(link, "laneB_floor", (1.50, 0.40, 0.005, 0, 0, 0), (1.80, 0.78, 0.010), "plywood")
-    add_box(link, "laneB_krail_1", (0.95, 0.40, 0.055, 0, 0, 0), (0.045, 0.76, 0.100), "wood")
-    add_box(link, "laneB_krail_2", (1.95, 0.40, 0.055, 0, 0, 0), (0.045, 0.76, 0.100), "wood")
+    add_krail_with_ramps(link, "laneB_krail_1", 0.95, 0.40, 0.010, length_y=0.76, height=0.100)
+    add_krail_with_ramps(link, "laneB_krail_2", 1.95, 0.40, 0.010, length_y=0.76, height=0.100)
     # Red Pinch-Point angled V-blocks along Lane B walls
     add_box(link, "laneB_pinch_1", (1.45, 0.11, 0.09, 0, 0,  0.55), (0.18, 0.05, 0.16), "red_obs")
     add_box(link, "laneB_pinch_2", (1.45, 0.69, 0.09, 0, 0, -0.55), (0.18, 0.05, 0.16), "red_obs")

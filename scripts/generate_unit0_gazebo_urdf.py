@@ -70,7 +70,7 @@ def main():
                 if cyl is not None:
                     cyl.attrib["radius"] = f"{min(float(cyl.attrib['radius']), 0.028):.6f}"
 
-        # Keep flipper tracks slightly slick so they skid cleanly over 10 cm K-Rails
+        # Keep flipper tracks moderate grip so they aid climbing without binding
         if lname in flipper_track_links:
             for col in link.findall("collision"):
                 cyl = col.find("geometry/cylinder")
@@ -91,11 +91,17 @@ def main():
         ET.SubElement(gz_wl, "kp").text = "1e6"
         ET.SubElement(gz_wl, "kd").text = "100.0"
 
-    for tl in sorted(main_track_links | flipper_track_links):
+    for tl in sorted(main_track_links):
         gz_tl = ET.SubElement(robot, "gazebo", {"reference": tl})
         ET.SubElement(gz_tl, "mu1").text = "0.04"
         ET.SubElement(gz_tl, "mu2").text = "0.04"
         ET.SubElement(gz_tl, "self_collide").text = "false"
+
+    for fl in sorted(flipper_track_links):
+        gz_fl = ET.SubElement(robot, "gazebo", {"reference": fl})
+        ET.SubElement(gz_fl, "mu1").text = "0.60"
+        ET.SubElement(gz_fl, "mu2").text = "0.60"
+        ET.SubElement(gz_fl, "self_collide").text = "false"
 
     # Keep Depth Camera & LiDAR fixed links un-lumped so sensor poses match CAD frames exactly
     for fj_name in ("Fix_Depth_Camera", "Fix_LiDAR"):
@@ -165,7 +171,9 @@ def main():
     ET.SubElement(dd, "right_joint").text = "Rev_Wheel_Rear_R"
     ET.SubElement(dd, "wheel_separation").text = "0.160"
     ET.SubElement(dd, "wheel_radius").text = "0.035"
-    ET.SubElement(dd, "max_linear_acceleration").text = "1.5"
+    ET.SubElement(dd, "max_linear_acceleration").text = "3.5"
+    ET.SubElement(dd, "min_angular_acceleration").text = "-6.0"
+    ET.SubElement(dd, "max_angular_acceleration").text = "6.0"
     ET.SubElement(dd, "min_linear_velocity").text = f"{-MAX_LINEAR_VEL}"
     ET.SubElement(dd, "max_linear_velocity").text = f"{MAX_LINEAR_VEL}"
     ET.SubElement(dd, "min_angular_velocity").text = f"{-MAX_ANGULAR_VEL}"
@@ -194,9 +202,9 @@ def main():
         ET.SubElement(jpc, "joint_name").text = jn
         ET.SubElement(jpc, "topic").text = topic
         ET.SubElement(jpc, "initial_position").text = "0.0"
-        ET.SubElement(jpc, "p_gain").text = "12.0"
-        ET.SubElement(jpc, "i_gain").text = "0.05"
-        ET.SubElement(jpc, "d_gain").text = "0.5"
+        ET.SubElement(jpc, "p_gain").text = "25.0"
+        ET.SubElement(jpc, "i_gain").text = "0.10"
+        ET.SubElement(jpc, "d_gain").text = "0.8"
 
     ET.indent(robot, space="  ")
     tree.write(OUT_GZ_URDF, encoding="unicode", xml_declaration=True)
