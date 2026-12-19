@@ -2,6 +2,8 @@
 
 5-terminal workflow for **`unit_0`** in the **RoboCup Rescue (RMRC) 2026C Arena** with **40% PWM motor limiting**, **OpenCV RGB-D object detection**, **3D LiDAR terrain slope/K-Rail analysis**, **live occupancy-grid SLAM (`/map`)**, **autonomous navigation**, and a **serial monitor**.
 
+See [RUN_GUIDE.md](RUN_GUIDE.md) for prerequisites, workspace setup, the recommended combined launch, the split-terminal alternative, topic checks, and troubleshooting.
+
 ## Update & Build
 ```bash
 cd ~/unit0_ws/src/unit0_description && git pull
