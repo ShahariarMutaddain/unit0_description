@@ -19,8 +19,9 @@ Key Gazebo Harmonic (gz-sim8 / DART) engineering fixes:
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-IN_URDF = Path("/home/adam/workspace/unit_0_ros2/urdf/unit_0.urdf")
-OUT_GZ_URDF = Path("/home/adam/workspace/unit_0_ros2/urdf/unit_0_gazebo.urdf")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+IN_URDF = REPO_ROOT / "urdf" / "unit_0.urdf"
+OUT_GZ_URDF = REPO_ROOT / "urdf" / "unit_0_gazebo.urdf"
 
 PWM_RATIO = 0.40
 MAX_LINEAR_VEL = round(0.722 * PWM_RATIO, 3)   # 0.289 m/s (~200 RPM @ 40% PWM)

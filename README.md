@@ -6,10 +6,15 @@ See [RUN_GUIDE.md](RUN_GUIDE.md) for prerequisites, workspace setup, the recomme
 
 ## Update & Build
 ```bash
-cd ~/unit0_ws/src/unit0_description && git pull
-cd ~/unit0_ws && colcon build --packages-select unit0_description
+source /opt/ros/jazzy/setup.bash
+cd ~/unit0_ws/src/unit0_description && git pull --ff-only
+cd ~/unit0_ws
+rosdep install --from-paths src --ignore-src -r -y
+colcon build --base-paths src --packages-select unit0_description
 source install/setup.bash
 ```
+
+`--base-paths src` keeps colcon discovery scoped to the workspace source tree. If a duplicate-package error remains, run `colcon list --base-paths src` and keep only one `unit0_description` package under `src`; restricting the search path cannot resolve two actual copies inside that tree.
 
 ## 5-Terminal Launch Workflow
 

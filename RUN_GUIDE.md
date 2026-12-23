@@ -20,7 +20,7 @@ git clone --branch main https://github.com/ShahariarMutaddain/unit0_description.
 cd ~/unit0_ws
 rosdep update
 rosdep install --from-paths src --ignore-src -r -y
-colcon build --packages-select unit0_description
+colcon build --base-paths src --packages-select unit0_description
 source install/setup.bash
 ```
 
@@ -30,6 +30,28 @@ After opening any new terminal, source both underlays before using the package:
 source /opt/ros/jazzy/setup.bash
 source ~/unit0_ws/install/setup.bash
 ```
+
+## Reference ROV procedure: what transfers and what does not
+
+The companion [`sub_unit_0_2_rov` README](https://github.com/ShahariarMutaddain/sub_unit_0_2_rov) documents a standalone Gazebo workflow, not a ROS 2 package build. Its documented order is:
+
+1. **Terminal 1 — world:** the README starts with `rm -rf sub_unit_0_2_rov && git clone https://github.com/ShahariarMutaddain/sub_unit_0_2_rov.git` (the `rm -rf` is destructive; do not run it in an existing checkout), then:
+   ```bash
+   cd sub_unit_0_2_rov
+   export GZ_SIM_RESOURCE_PATH="$PWD:${GZ_SIM_RESOURCE_PATH}"
+   gz sim -r robosub_pond.sdf
+   ```
+2. **Terminal 2 — manual/auto controller:** `python3 sub_control.py`.
+3. **Terminal 3 — vision:** `pip install -r requirements_vision.txt`; optionally `sudo apt install -y python3-gz-transport13 python3-gz-msgs10`; then `python3 sub_vision.py --source gazebo`.
+4. **Controls and camera:** `W/S`, `A/D`, `1`–`4`, hold `Q/E` to dive/rise, `R`, `O/C`, `P` to toggle that ROV's manual/autonomous mission, `Space/X` to stop, and `Ctrl+C/Esc` to quit. For its raw image, the README says to open Gazebo's Plugins menu → **Image Display** and select `/sub_unit_0_2/camera/image`.
+
+These are not Gazebo-version failures: the reference README targets WSL2/Ubuntu 24.04 and Gazebo Harmonic. They are not this package's workflow, however. For this rover, use the ROS 2 Jazzy workspace below: `gazebo_only_cv_slam.launch.py` calls the installed `ros_gz_sim` launch, starts the RMRC world unpaused, spawns `unit_0`, configures `ros_gz_bridge`, and starts the PWM, camera, LiDAR, SLAM, and autonomy nodes. `teleop_panel.py` is a ROS node using `/cmd_vel_raw` and flipper command topics—not the reference `sub_control.py`. Target controls are the separate `W/S`, `A/D`, `I/K`, `U/J`, `N`, `Space`, `R`, and `Q` keys documented below. Do not run `robosub_pond.sdf`, `sub_control.py`, `sub_vision.py`, or copy the ROV's topic names into this package.
+
+The reference world uses `ogre2` for Gazebo sensor rendering but does not package ImageDisplay panels or a `MinimalScene`/`GzSceneManager`/`InteractiveViewControl` GUI sequence; its README's GUI advice is to add Image Display manually. This target already declares those scene plugins in the tested order and docks its panels in `worlds/rmrc_2026_arena.sdf`. Keep that target-side viewport setup. The raw panel listens to Gazebo Transport `depth_camera/image`; the annotated panel requires the launch's ROS-to-Gazebo bridge on `/vision/annotated_image`. If a custom GUI config hides the packaged panels, use Gazebo's Plugins menu to add Image Display and select the target Gazebo topic, not the reference ROV topic.
+
+The reference's `GZ_SIM_RESOURCE_PATH="$PWD:..."` is needed for its checkout-local URDF/mesh resources; the target world contains no external SDF `<uri>` resources and the target URDF has no external mesh references, so the variable is not needed for the packaged target world/URDF. The reference's bare `pip install -r requirements_vision.txt` is also not a target setup step: this package resolves declared ROS/system dependencies with `rosdep`. Ubuntu 24.04 may reject system-wide `pip` installs into its externally managed Python; isolate optional Python-only experiments in a virtual environment. The supported target launch does not require the reference's standalone vision requirements.
+
+The committed `urdf/unit_0.urdf`, `urdf/unit_0_gazebo.urdf`, and `worlds/rmrc_2026_arena.sdf` are runtime inputs installed by `CMakeLists.txt`; `colcon build` does not regenerate them. `scripts/generate_unit0_gazebo_urdf.py` can regenerate the Gazebo-specific URDF from the committed base URDF; `scripts/generate_rmrc_arena.py` regenerates the arena. `scripts/generate_unit0_urdf.py` is an upstream Fusion-data export generator and requires Fusion output JSON that is not included in this repository, so do not treat it as a routine workspace build step.
 
 ## Recommended: one simulation/perception launch
 
