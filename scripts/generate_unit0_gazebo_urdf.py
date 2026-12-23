@@ -47,6 +47,7 @@ def main():
     wheel_links = {"Wheel_Front_R_1", "Wheel_Rear_R_1", "Wheel_Front_L_1", "Wheel_Rear_L_1"}
     main_track_links = {"Track_R_1", "Track_L_1"}
     flipper_track_links = {"Flipper_Track_FR_1", "Flipper_Track_FL_1", "Flipper_Track_RR_1", "Flipper_Track_RL_1"}
+    flipper_arm_links = {"Flipper_Front_R_1", "Flipper_Front_L_1", "Flipper_Rear_R_1", "Flipper_Rear_L_1"}
 
     for link in robot.findall("link"):
         lname = link.attrib.get("name", "")
@@ -100,9 +101,17 @@ def main():
 
     for fl in sorted(flipper_track_links):
         gz_fl = ET.SubElement(robot, "gazebo", {"reference": fl})
-        ET.SubElement(gz_fl, "mu1").text = "0.60"
-        ET.SubElement(gz_fl, "mu2").text = "0.60"
+        # Passive unpowered flipper skids: low friction avoids braking/wheel slip on ramps and K-Rails.
+        ET.SubElement(gz_fl, "mu1").text = "0.12"
+        ET.SubElement(gz_fl, "mu2").text = "0.12"
         ET.SubElement(gz_fl, "self_collide").text = "false"
+
+    for fa in sorted(flipper_arm_links):
+        gz_fa = ET.SubElement(robot, "gazebo", {"reference": fa})
+        # Structural flipper arm boxes extend wider than flipper tracks; keep slick so they never snag.
+        ET.SubElement(gz_fa, "mu1").text = "0.08"
+        ET.SubElement(gz_fa, "mu2").text = "0.08"
+        ET.SubElement(gz_fa, "self_collide").text = "false"
 
     # Keep Depth Camera & LiDAR fixed links un-lumped so sensor poses match CAD frames exactly
     for fj_name in ("Fix_Depth_Camera", "Fix_LiDAR"):
@@ -172,7 +181,7 @@ def main():
     ET.SubElement(dd, "right_joint").text = "Rev_Wheel_Rear_R"
     ET.SubElement(dd, "wheel_separation").text = "0.160"
     ET.SubElement(dd, "wheel_radius").text = "0.035"
-    ET.SubElement(dd, "max_linear_acceleration").text = "3.5"
+    ET.SubElement(dd, "max_linear_acceleration").text = "1.5"
     ET.SubElement(dd, "min_angular_acceleration").text = "-6.0"
     ET.SubElement(dd, "max_angular_acceleration").text = "6.0"
     ET.SubElement(dd, "min_linear_velocity").text = f"{-MAX_LINEAR_VEL}"

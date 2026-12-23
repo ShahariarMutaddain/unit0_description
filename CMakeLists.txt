@@ -9,7 +9,9 @@ install(
 )
 
 install(
-  FILES unit0_description/image_message_utils.py
+  FILES
+    unit0_description/image_message_utils.py
+    unit0_description/nav_utils.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

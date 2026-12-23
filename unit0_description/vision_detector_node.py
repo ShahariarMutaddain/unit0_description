@@ -27,14 +27,21 @@ import numpy as np
 import cv2
 import rclpy
 from rclpy.node import Node
-from cv_bridge import CvBridge
 from sensor_msgs.msg import Image
 try:
     # Works when imported as a package from the source tree.
-    from .image_message_utils import fill_bgr8_image_message
+    from .image_message_utils import (
+        decode_depth_image,
+        decode_image_to_bgr,
+        fill_rgb8_image_message,
+    )
 except ImportError:
     # The ament_cmake install places this helper beside the executable script.
-    from image_message_utils import fill_bgr8_image_message
+    from image_message_utils import (
+        decode_depth_image,
+        decode_image_to_bgr,
+        fill_rgb8_image_message,
+    )
 from std_msgs.msg import String, ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -52,7 +59,6 @@ class VisionDetectorNode(Node):
         super().__init__("unit0_vision_detector")
         self.declare_parameter("show_window", False)
         self.show_window = bool(self.get_parameter("show_window").value)
-        self.bridge = CvBridge()
         self.latest_depth = None
         self.pwm_text = "PWM=40%"
 
@@ -91,7 +97,8 @@ class VisionDetectorNode(Node):
                     cv2.FONT_HERSHEY_SIMPLEX, 0.68, (120, 210, 255), 2, cv2.LINE_AA)
         cv2.putText(canvas, "Input: /depth_camera/image", (165, 265),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, (180, 190, 200), 1, cv2.LINE_AA)
-        out = fill_bgr8_image_message(Image(), canvas)
+        out = fill_rgb8_image_message(Image(), canvas)
+        out.header.stamp = self.get_clock().now().to_msg()
         out.header.frame_id = "depth_camera_link"
         self.img_pub.publish(out)
 
@@ -147,8 +154,9 @@ class VisionDetectorNode(Node):
 
     def on_depth(self, msg: Image):
         try:
-            self.latest_depth = self.bridge.imgmsg_to_cv2(msg, desired_encoding="passthrough")
-        except Exception:
+            self.latest_depth = decode_depth_image(msg)
+        except Exception as exc:
+            self.get_logger().warn(f"[CV] Depth decode error ({exc})")
             self.latest_depth = None
 
     def sample_depth_m(self, x: int, y: int, w: int, h: int):
@@ -168,9 +176,13 @@ class VisionDetectorNode(Node):
         return float(np.median(valid))
 
     def on_image(self, msg: Image):
+        try:
+            bgr = decode_image_to_bgr(msg)
+        except Exception as exc:
+            self.get_logger().error(f"[CV] Failed to decode incoming camera image ({exc})")
+            return
         self.got_frame = True
         self.frame_count += 1
-        bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
         ih, iw = bgr.shape[:2]
         kernel = np.ones((5, 5), np.uint8)
@@ -238,10 +250,12 @@ class VisionDetectorNode(Node):
         hud = f"unit_0 CV | Objects: {len(detections)} | {self.pwm_text}"
         cv2.putText(bgr, hud, (8, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 240, 245), 1, cv2.LINE_AA)
 
-        # Build the outgoing ROS Image directly. This avoids cv_bridge's
-        # cvtype_to_name lookup, which raises KeyError for CV_8UC3 on some
-        # ROS Jazzy / OpenCV combinations even when the ndarray is valid.
-        out_img = fill_bgr8_image_message(Image(), bgr, header=msg.header)
+        # Publish rgb8 directly: Gazebo Harmonic's gz-gui8 ImageDisplay only
+        # renders RGB_INT8 (dropping BGR_INT8 frames), and avoids cv_bridge
+        # CV_8UC3 KeyError issues on ROS Jazzy / OpenCV / NumPy 2.x.
+        out_img = fill_rgb8_image_message(Image(), bgr, header=msg.header)
+        if out_img.header.stamp.sec == 0 and out_img.header.stamp.nanosec == 0:
+            out_img.header.stamp = self.get_clock().now().to_msg()
         self.img_pub.publish(out_img)
         self.det_pub.publish(String(data=json.dumps(detections)))
         self.marker_pub.publish(ma)

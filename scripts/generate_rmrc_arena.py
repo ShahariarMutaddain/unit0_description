@@ -75,19 +75,73 @@ def add_cyl(link, name, pose, radius, length, color_key, collision=True):
         ET.SubElement(cc, "length").text = f"{length:.5f}"
 
 
-def add_krail_with_ramps(link, prefix, cx, cy, z_base, length_y=0.76, height=0.100, yaw=0.0):
-    """10 cm high RMRC K-Rail with realistic climbable approach/exit wedges for 4WD/tracked climbing."""
-    add_box(link, f"{prefix}_top", (cx, cy, z_base + 0.5 * height, 0, 0, yaw), (0.06, length_y, height), "wood")
-    wedge_len = 0.22
-    wedge_pitch = math.atan2(height, wedge_len)
+def add_sloped_deck(link, name, x0, z0, x1, z1, y_center, width_y=0.78, thickness=0.020, color_key="plywood"):
+    """Place a box collision/visual whose TOP surface passes exactly through (x0, z0) and (x1, z1)."""
+    dx = x1 - x0
+    dz = z1 - z0
+    length = math.hypot(dx, dz)
+    pitch = -math.atan2(dz, dx)
+    # In SDF R_y(pitch), local +Z points along (-dz/L, 0, dx/L), so offset center down along -local_Z.
+    cx = 0.5 * (x0 + x1) + 0.5 * thickness * (dz / length)
+    cz = 0.5 * (z0 + z1) - 0.5 * thickness * (dx / length)
+    add_box(link, name, (cx, y_center, cz, 0.0, pitch, 0.0), (length, width_y, thickness), color_key)
+
+
+def add_krail_with_ramps(
+    link,
+    prefix,
+    cx,
+    cy,
+    z_base,
+    length_y=0.76,
+    height=0.100,
+    yaw=0.0,
+    top_width=0.12,
+    wedge_len=0.25,
+):
+    """Climbable RMRC K-Rail with flush approach/exit wedges seated cleanly on z_base."""
+    add_box(link, f"{prefix}_top", (cx, cy, z_base + 0.5 * height, 0, 0, yaw), (top_width, length_y, height), "wood")
+    top_z = z_base + height
+    half_top = 0.5 * top_width
+    thickness = 0.020
     hyp = math.hypot(wedge_len, height)
-    dx_off = 0.03 + 0.5 * wedge_len
+    wedge_pitch = math.atan2(height, wedge_len)
     cos_y, sin_y = math.cos(yaw), math.sin(yaw)
     for side, sgn in [("in", -1.0), ("out", 1.0)]:
-        wx = cx + sgn * dx_off * cos_y
-        wy = cy + sgn * dx_off * sin_y
+        # Top plane connects (sgn*(half_top+wedge_len), z_base) -> (sgn*half_top, top_z)
+        x_mid_local = sgn * (half_top + 0.5 * wedge_len)
+        z_mid_top = z_base + 0.5 * height
+        # Offset down by half thickness perpendicular to the sloped top plane
+        x_center_local = x_mid_local - sgn * 0.5 * thickness * (height / hyp)
+        z_center = z_mid_top - 0.5 * thickness * (wedge_len / hyp)
+        wx = cx + x_center_local * cos_y
+        wy = cy + x_center_local * sin_y
         pitch = -wedge_pitch if sgn < 0 else wedge_pitch
-        add_box(link, f"{prefix}_{side}", (wx, wy, z_base + 0.5 * height - 0.010, 0, pitch, yaw), (hyp, length_y, 0.020), "plywood")
+        add_box(link, f"{prefix}_{side}", (wx, wy, z_center, 0, pitch, yaw), (hyp, length_y, thickness), "plywood")
+
+
+def add_krail_on_gable_ramp(
+    link,
+    prefix,
+    cx,
+    cy,
+    x_in_foot,
+    z_in_foot,
+    x_out_foot,
+    z_out_foot,
+    peak_z,
+    length_y=0.76,
+    crest_height=0.045,
+    top_width=0.12,
+):
+    """Climbable crest K-Rail whose approach/exit wedges sit flush on the rising/falling ramp decks."""
+    top_z = peak_z + crest_height
+    z_bottom = min(z_in_foot, z_out_foot, peak_z - 0.020)
+    bar_h = top_z - z_bottom
+    add_box(link, f"{prefix}_top", (cx, cy, z_bottom + 0.5 * bar_h, 0, 0, 0), (top_width, length_y, bar_h), "wood")
+    half_top = 0.5 * top_width
+    add_sloped_deck(link, f"{prefix}_in",  x_in_foot, z_in_foot, cx - half_top, top_z, cy, length_y, 0.020, "plywood")
+    add_sloped_deck(link, f"{prefix}_out", cx + half_top, top_z, x_out_foot, z_out_foot, cy, length_y, 0.020, "plywood")
 
 
 def add_slatted_fence(link, prefix, p0, p1, height=0.32):
@@ -223,28 +277,34 @@ def main():
     add_box(link, "start_blue_omni_target", (0.0, -0.75, 0.14, 0, 0, 0), (0.14, 0.03, 0.14), "target_b")
 
     # 2. Middle Dual-Lane 15-degree Slope + K-Rail Bay (X = +0.60 .. +2.40, Y = -0.80 .. +0.80)
+    floor_top_z = 0.010
     slope_rad = math.radians(15.0)
-    ramp_len = 0.90 / math.cos(slope_rad)
-    mid_z = 0.005 + 0.45 * math.tan(slope_rad)
-    peak_z = 0.010 + 0.90 * math.tan(slope_rad)
+    peak_z = floor_top_z + 0.90 * math.tan(slope_rad)
 
-    # Lane A (South, Y = -0.80 .. 0.00): +15 deg ramp up (0.60..1.50), flat crest pad, -15 deg ramp down
-    add_box(link, "laneA_ramp_up",   (1.05, -0.40, mid_z, 0, -slope_rad, 0), (ramp_len, 0.78, 0.020), "plywood")
-    add_box(link, "laneA_ramp_down", (1.95, -0.40, mid_z, 0,  slope_rad, 0), (ramp_len, 0.78, 0.020), "plywood")
-    # 10 cm high K-Rail hurdle with climbable approach/exit wedges across the ramp crest
-    add_krail_with_ramps(link, "laneA_krail_crest", 1.50, -0.40, peak_z - 0.005, length_y=0.76, height=0.075)
-    # Red Negotiate overhead bar over Lane A exit (Z = 0.275 m above floor -> 18.9 cm rover clears underneath!)
+    # Lane A (South, Y = -0.80 .. 0.00): flush +15 deg ramp up (0.60..1.50) and -15 deg ramp down (1.50..2.40)
+    add_sloped_deck(link, "laneA_ramp_up",   0.60, floor_top_z, 1.50, peak_z,      -0.40, width_y=0.78, thickness=0.020, color_key="plywood")
+    add_sloped_deck(link, "laneA_ramp_down", 1.50, peak_z,      2.40, floor_top_z, -0.40, width_y=0.78, thickness=0.020, color_key="plywood")
+    # Crest K-Rail with wedges seated flush onto the actual 15-deg ramp surfaces (zero vertical lip!)
+    x_crest_in_foot = 1.12
+    x_crest_out_foot = 1.88
+    z_crest_foot = floor_top_z + (x_crest_in_foot - 0.60) * math.tan(slope_rad)
+    add_krail_on_gable_ramp(
+        link, "laneA_krail_crest", 1.50, -0.40,
+        x_crest_in_foot, z_crest_foot, x_crest_out_foot, z_crest_foot,
+        peak_z, length_y=0.76, crest_height=0.045, top_width=0.12,
+    )
+    # Red Negotiate overhead bar over Lane A exit (Z = 0.275 m above floor -> 18.2 cm rover clears underneath!)
     add_box(link, "laneA_negotiate_bar", (2.35, -0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
 
     # Lane B (North, Y = 0.00 .. +0.80): Flat + climbable 10 cm K-Rails + Red Pinch Points + Green/Blue targets
     add_box(link, "laneB_floor", (1.50, 0.40, 0.005, 0, 0, 0), (1.80, 0.78, 0.010), "plywood")
-    add_krail_with_ramps(link, "laneB_krail_1", 0.95, 0.40, 0.010, length_y=0.76, height=0.100)
-    add_krail_with_ramps(link, "laneB_krail_2", 1.95, 0.40, 0.010, length_y=0.76, height=0.100)
-    # Red Pinch-Point angled V-blocks along Lane B walls
-    add_box(link, "laneB_pinch_1", (1.45, 0.11, 0.09, 0, 0,  0.55), (0.18, 0.05, 0.16), "red_obs")
-    add_box(link, "laneB_pinch_2", (1.45, 0.69, 0.09, 0, 0, -0.55), (0.18, 0.05, 0.16), "red_obs")
-    # Center divider wall between Lane A and Lane B
-    add_box(link, "center_lane_divider", (1.50, 0.0, 0.09, 0, 0, 0), (1.80, 0.03, 0.16), "wood")
+    add_krail_with_ramps(link, "laneB_krail_1", 0.95, 0.40, floor_top_z, length_y=0.76, height=0.100, top_width=0.12, wedge_len=0.25)
+    add_krail_with_ramps(link, "laneB_krail_2", 1.95, 0.40, floor_top_z, length_y=0.76, height=0.100, top_width=0.12, wedge_len=0.25)
+    # Red Pinch-Point angled V-blocks along Lane B walls (height 0.20 m -> visible to 2D horizontal LiDAR at 0.1815 m)
+    add_box(link, "laneB_pinch_1", (1.45, 0.11, 0.11, 0, 0,  0.55), (0.18, 0.05, 0.20), "red_obs")
+    add_box(link, "laneB_pinch_2", (1.45, 0.69, 0.11, 0, 0, -0.55), (0.18, 0.05, 0.20), "red_obs")
+    # Center divider wall between Lane A and Lane B (height 0.20 m -> top 0.21 m, cleanly visible to 2D & 3D LiDAR)
+    add_box(link, "center_lane_divider", (1.50, 0.0, 0.11, 0, 0, 0), (1.80, 0.03, 0.20), "wood")
 
     # LINEAR Green & Blue targets mounted on middle bay walls (for CV detection)
     add_box(link, "green_linear_target", (1.05,  0.75, 0.15, 0, 0, 0), (0.16, 0.03, 0.12), "target_g")
@@ -254,8 +314,8 @@ def main():
     add_box(link, "goal_green_floor", (2.90, 0.0, 0.005, 0, 0, 0), (1.00, 1.60, 0.010), "green_pad")
     add_box(link, "goal_green_omni_target", (3.35, 0.20, 0.15, 0, 0, 0), (0.03, 0.16, 0.14), "target_g")
     add_box(link, "goal_red_negotiate_bar", (2.50, 0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
-    add_box(link, "goal_red_pinch_1", (3.25, -0.58, 0.09, 0, 0, -0.60), (0.20, 0.05, 0.16), "red_obs")
-    add_box(link, "goal_red_pinch_2", (3.25, -0.22, 0.09, 0, 0,  0.60), (0.20, 0.05, 0.16), "red_obs")
+    add_box(link, "goal_red_pinch_1", (3.25, -0.58, 0.11, 0, 0, -0.60), (0.20, 0.05, 0.20), "red_obs")
+    add_box(link, "goal_red_pinch_2", (3.25, -0.22, 0.11, 0, 0,  0.60), (0.20, 0.05, 0.20), "red_obs")
 
     # Red Negotiate bar on Start bay exit
     add_box(link, "start_red_negotiate_bar", (0.55, -0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")

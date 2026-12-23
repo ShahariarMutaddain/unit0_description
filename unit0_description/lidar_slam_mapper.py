@@ -2,10 +2,14 @@
 """
 Lightweight 2D Occupancy-Grid SLAM Mapper for unit_0 (zero extra apt dependencies).
 
-Performs Bresenham log-odds raycasting from `/lidar/scan` + `/odom` pose:
-  - Publishes `/map` (nav_msgs/OccupancyGrid) at 2.5 Hz for live RViz2 mapping
-  - Broadcasts `map -> odom` TF
-  - Publishes `/slam/status` (std_msgs/String) JSON stats
+Features:
+  - Filters 3D `/lidar/points` for real vertical walls/barriers (rejects flat floor,
+    15-deg ramps, K-Rail wedges, and overhead Negotiate bars).
+  - Performs correlative 2D scan-to-map alignment against the log-odds grid so
+    wheel slip against a ramp lip or obstacle cannot drag the robot pose away from
+    the mapped walls.
+  - Publishes `/map` (nav_msgs/OccupancyGrid), `map -> odom` TF, and `/slam/status`
+    (JSON including corrected pose and `slip_detected`).
 """
 
 import json
@@ -20,6 +24,21 @@ from nav_msgs.msg import OccupancyGrid, Odometry
 from sensor_msgs.msg import LaserScan, PointCloud2
 from std_msgs.msg import String
 from tf2_ros import TransformBroadcaster
+
+try:
+    from .nav_utils import (
+        LIDAR_HEIGHT_ABOVE_GROUND_M,
+        correlative_scan_match,
+        filter_vertical_wall_points,
+        quat_to_rpy,
+    )
+except ImportError:
+    from nav_utils import (
+        LIDAR_HEIGHT_ABOVE_GROUND_M,
+        correlative_scan_match,
+        filter_vertical_wall_points,
+        quat_to_rpy,
+    )
 
 
 def bresenham(x0, y0, x1, y1):
@@ -57,10 +76,23 @@ class LidarSlamMapper(Node):
 
         # Log-odds grid (0 = unknown, <0 = free, >0 = occupied)
         self.log_odds = np.zeros((self.height, self.width), dtype=np.float32)
-        self.rx = 0.0
-        self.ry = -0.40
-        self.ryaw = 0.0
+
+        # Raw odometry pose (starts at (0, 0, 0) in Gazebo DiffDrive odom frame)
+        self.odom_x = 0.0
+        self.odom_y = 0.0
+        self.odom_yaw = 0.0
         self.has_odom = False
+        self.has_cloud = False
+
+        # Corrected map -> odom rigid transform and robot pose in map frame
+        self.map_to_odom_x = 0.0
+        self.map_to_odom_y = 0.0
+        self.map_to_odom_yaw = 0.0
+        self.rx = 0.0
+        self.ry = 0.0
+        self.ryaw = 0.0
+        self.slip_detected = False
+        self.scan_matched = False
 
         map_qos = QoSProfile(
             depth=1,
@@ -78,39 +110,23 @@ class LidarSlamMapper(Node):
         self.create_timer(0.4, self.publish_map)
         self.get_logger().info("unit0_lidar_slam_mapper active (publishing /map & map->odom TF)")
 
-    def on_cloud(self, msg: PointCloud2):
-        # Project 3D obstacle hits (0.04m..0.34m above ground) directly into occupancy grid
-        # so 10 cm K-Rails and Pinch Points are ALWAYS mapped even below horizontal LaserScan plane!
-        offs = {f.name: f.offset for f in msg.fields}
-        if not {"x", "y", "z"}.issubset(offs):
-            return
-        n_pts = msg.width * msg.height
-        if n_pts == 0:
-            return
-        buf = np.frombuffer(msg.data, dtype=np.uint8).reshape(n_pts, msg.point_step)
-        xs = buf[:, offs["x"]:offs["x"] + 4].view(np.float32).ravel()
-        ys = buf[:, offs["y"]:offs["y"] + 4].view(np.float32).ravel()
-        zs = buf[:, offs["z"]:offs["z"] + 4].view(np.float32).ravel()
-        valid = np.isfinite(xs) & np.isfinite(ys) & np.isfinite(zs)
-        xs, ys, zs = xs[valid], ys[valid], zs[valid]
-        dist = np.hypot(xs, ys)
-        z_g = zs + 0.1785  # relative to floor
-        # Mark walls / 10cm K-Rails / Pinch Points (ignore floor & far points)
-        obs = (dist > 0.20) & (dist < 4.5) & (z_g > 0.05) & (z_g < 0.34)
-        xs, ys = xs[obs][::6], ys[obs][::6]
-        cy, sy = math.cos(self.ryaw), math.sin(self.ryaw)
-        gx0, gy0 = self.world_to_grid(self.rx, self.ry)
-        for lx, ly in zip(xs, ys):
-            wx = self.rx + lx * cy - ly * sy
-            wy = self.ry + lx * sy + ly * cy
-            gx1, gy1 = self.world_to_grid(wx, wy)
-            if 0 <= gx1 < self.width and 0 <= gy1 < self.height:
-                self.log_odds[gy1, gx1] = min(5.0, self.log_odds[gy1, gx1] + 0.65)
-            # Clear free space midpoint
-            mx = (gx0 + gx1) // 2
-            my = (gy0 + gy1) // 2
-            if 0 <= mx < self.width and 0 <= my < self.height:
-                self.log_odds[my, mx] = max(-4.0, self.log_odds[my, mx] - 0.10)
+    def _predict_map_pose(self):
+        c = math.cos(self.map_to_odom_yaw)
+        s = math.sin(self.map_to_odom_yaw)
+        px = self.map_to_odom_x + self.odom_x * c - self.odom_y * s
+        py = self.map_to_odom_y + self.odom_x * s + self.odom_y * c
+        pyaw = self.map_to_odom_yaw + self.odom_yaw
+        return px, py, pyaw
+
+    def _update_map_to_odom(self, mx: float, my: float, myaw: float):
+        self.rx = mx
+        self.ry = my
+        self.ryaw = myaw
+        self.map_to_odom_yaw = myaw - self.odom_yaw
+        c = math.cos(self.map_to_odom_yaw)
+        s = math.sin(self.map_to_odom_yaw)
+        self.map_to_odom_x = mx - (self.odom_x * c - self.odom_y * s)
+        self.map_to_odom_y = my - (self.odom_x * s + self.odom_y * c)
 
     def world_to_grid(self, wx, wy):
         gx = int(round((wx - self.ox) / self.res))
@@ -118,20 +134,83 @@ class LidarSlamMapper(Node):
         return gx, gy
 
     def on_odom(self, msg: Odometry):
-        self.has_odom = True
-        self.rx = float(msg.pose.pose.position.x)
-        self.ry = float(msg.pose.pose.position.y)
+        ox = float(msg.pose.pose.position.x)
+        oy = float(msg.pose.pose.position.y)
         q = msg.pose.pose.orientation
-        siny = 2.0 * (q.w * q.z + q.x * q.y)
-        cosy = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
-        self.ryaw = math.atan2(siny, cosy)
+        _, _, oyaw = quat_to_rpy(q.x, q.y, q.z, q.w)
+        self.odom_x = ox
+        self.odom_y = oy
+        self.odom_yaw = oyaw
+        if not self.has_odom:
+            self.has_odom = True
+            self.rx, self.ry, self.ryaw = ox, oy, oyaw
+            self.map_to_odom_x = 0.0
+            self.map_to_odom_y = 0.0
+            self.map_to_odom_yaw = 0.0
+
+    def _integrate_wall_hits(self, scan_xy: np.ndarray, hit_gain: float = 0.75, free_gain: float = 0.25):
+        gx0, gy0 = self.world_to_grid(self.rx, self.ry)
+        if not (0 <= gx0 < self.width and 0 <= gy0 < self.height):
+            return
+        cy, sy = math.cos(self.ryaw), math.sin(self.ryaw)
+        for lx, ly in scan_xy:
+            wx = self.rx + float(lx) * cy - float(ly) * sy
+            wy = self.ry + float(lx) * sy + float(ly) * cy
+            gx1, gy1 = self.world_to_grid(wx, wy)
+            cells = bresenham(gx0, gy0, gx1, gy1)
+            for cx, cy_idx in cells[:-1]:
+                if 0 <= cx < self.width and 0 <= cy_idx < self.height:
+                    self.log_odds[cy_idx, cx] = max(-4.0, self.log_odds[cy_idx, cx] - free_gain)
+            if 0 <= gx1 < self.width and 0 <= gy1 < self.height:
+                self.log_odds[gy1, gx1] = min(5.0, self.log_odds[gy1, gx1] + hit_gain)
+
+    def on_cloud(self, msg: PointCloud2):
+        if not self.has_odom:
+            return
+        offs = {f.name: f.offset for f in msg.fields}
+        if not {"x", "y", "z"}.issubset(offs):
+            return
+        n_pts = msg.width * msg.height
+        step = msg.point_step
+        if n_pts == 0 or step < 12 or len(msg.data) < n_pts * step:
+            return
+        self.has_cloud = True
+        buf = np.frombuffer(msg.data, dtype=np.uint8)[:n_pts * step].reshape(n_pts, step)
+        xs = buf[:, offs["x"]:offs["x"] + 4].view(np.float32).ravel()
+        ys = buf[:, offs["y"]:offs["y"] + 4].view(np.float32).ravel()
+        zs = buf[:, offs["z"]:offs["z"] + 4].view(np.float32).ravel()
+        pts = np.column_stack((xs, ys, zs))
+        pts = pts[np.isfinite(pts).all(axis=1)]
+        wall_pts = filter_vertical_wall_points(pts, lidar_height_m=LIDAR_HEIGHT_ABOVE_GROUND_M)
+        if wall_pts.shape[0] == 0:
+            return
+
+        # Subsample evenly to ~160 points for responsive real-time matching & raycasting
+        stride = max(1, wall_pts.shape[0] // 160)
+        scan_xy = wall_pts[::stride, :2]
+
+        prev_pose = (self.rx, self.ry, self.ryaw)
+        pred_x, pred_y, pred_yaw = self._predict_map_pose()
+        bx, by, byaw, matched, slip = correlative_scan_match(
+            self.log_odds, self.ox, self.oy, self.res,
+            pred_x, pred_y, pred_yaw, scan_xy, prev_pose=prev_pose,
+        )
+        self.scan_matched = matched
+        self.slip_detected = slip
+        self._update_map_to_odom(bx, by, byaw)
+        self._integrate_wall_hits(scan_xy, hit_gain=0.65, free_gain=0.20)
 
     def on_scan(self, msg: LaserScan):
+        if not self.has_odom or self.has_cloud:
+            # Prefer vertical-wall-filtered 3D cloud when active so the 2D ring does not
+            # stamp the 15-deg ramp face as a false wall in the occupancy map.
+            return
         gx0, gy0 = self.world_to_grid(self.rx, self.ry)
         if not (0 <= gx0 < self.width and 0 <= gy0 < self.height):
             return
 
-        # Subsample rays for smooth real-time CPU usage (~120 rays/scan)
+        pts_xy = []
+        free_rays = []
         stride = max(1, len(msg.ranges) // 120)
         for i in range(0, len(msg.ranges), stride):
             r = msg.ranges[i]
@@ -139,16 +218,34 @@ class LidarSlamMapper(Node):
                 continue
             hit = r < min(6.0, msg.range_max - 0.05)
             d = min(r, 6.0)
-            ang = self.ryaw + msg.angle_min + i * msg.angle_increment
-            wx = self.rx + d * math.cos(ang)
-            wy = self.ry + d * math.sin(ang)
+            a = msg.angle_min + i * msg.angle_increment
+            lx, ly = d * math.cos(a), d * math.sin(a)
+            if hit:
+                pts_xy.append((lx, ly))
+            else:
+                free_rays.append((lx, ly))
+
+        scan_xy = np.asarray(pts_xy, dtype=np.float32) if pts_xy else np.empty((0, 2), dtype=np.float32)
+        prev_pose = (self.rx, self.ry, self.ryaw)
+        pred_x, pred_y, pred_yaw = self._predict_map_pose()
+        bx, by, byaw, matched, slip = correlative_scan_match(
+            self.log_odds, self.ox, self.oy, self.res,
+            pred_x, pred_y, pred_yaw, scan_xy, prev_pose=prev_pose,
+        )
+        self.scan_matched = matched
+        self.slip_detected = slip
+        self._update_map_to_odom(bx, by, byaw)
+
+        gx0, gy0 = self.world_to_grid(self.rx, self.ry)
+        cy, sy = math.cos(self.ryaw), math.sin(self.ryaw)
+        for lx, ly in free_rays:
+            wx = self.rx + lx * cy - ly * sy
+            wy = self.ry + lx * sy + ly * cy
             gx1, gy1 = self.world_to_grid(wx, wy)
-            cells = bresenham(gx0, gy0, gx1, gy1)
-            for cx, cy in cells[:-1]:
-                if 0 <= cx < self.width and 0 <= cy < self.height:
-                    self.log_odds[cy, cx] = max(-4.0, self.log_odds[cy, cx] - 0.35)
-            if hit and 0 <= gx1 < self.width and 0 <= gy1 < self.height:
-                self.log_odds[gy1, gx1] = min(5.0, self.log_odds[gy1, gx1] + 0.85)
+            for cx, cy_idx in bresenham(gx0, gy0, gx1, gy1)[:-1]:
+                if 0 <= cx < self.width and 0 <= cy_idx < self.height:
+                    self.log_odds[cy_idx, cx] = max(-4.0, self.log_odds[cy_idx, cx] - 0.35)
+        self._integrate_wall_hits(scan_xy, hit_gain=0.85, free_gain=0.35)
 
     def publish_map(self):
         stamp = self.get_clock().now().to_msg()
@@ -156,7 +253,11 @@ class LidarSlamMapper(Node):
         t.header.stamp = stamp
         t.header.frame_id = "map"
         t.child_frame_id = "odom"
-        t.transform.rotation.w = 1.0
+        t.transform.translation.x = float(self.map_to_odom_x)
+        t.transform.translation.y = float(self.map_to_odom_y)
+        half_yaw = 0.5 * self.map_to_odom_yaw
+        t.transform.rotation.z = math.sin(half_yaw)
+        t.transform.rotation.w = math.cos(half_yaw)
         self.tf_br.sendTransform(t)
 
         # Convert log-odds to ROS OccupancyGrid [-1, 0..100]
@@ -184,15 +285,26 @@ class LidarSlamMapper(Node):
             "mapped_cells": known_cnt,
             "occupied_cells": occ_cnt,
             "explored_pct": round(pct, 1),
+            "pose_x": round(self.rx, 3),
+            "pose_y": round(self.ry, 3),
+            "pose_yaw_deg": round(math.degrees(self.ryaw), 1),
+            "odom_x": round(self.odom_x, 3),
+            "odom_y": round(self.odom_y, 3),
+            "slip_detected": bool(self.slip_detected),
+            "scan_matched": bool(self.scan_matched),
         })))
 
         if self.show_window:
             try:
-                gx_r, gy_r = self.world_to_grid(self.rx, self.ry)
-                if not self.trail or math.hypot(gx_r - self.trail[-1][0], gy_r - self.trail[-1][1]) >= 1.0:
-                    self.trail.append((gx_r, gy_r))
-                    if len(self.trail) > 600:
-                        self.trail.pop(0)
+                if self.has_odom:
+                    gx_r, gy_r = self.world_to_grid(self.rx, self.ry)
+                    if not self.trail or math.hypot(gx_r - self.trail[-1][0], gy_r - self.trail[-1][1]) >= 1.0:
+                        self.trail.append((gx_r, gy_r))
+                        if len(self.trail) > 600:
+                            self.trail.pop(0)
+                else:
+                    gx_r, gy_r = self.world_to_grid(0.0, 0.0)
+
                 # Build crisp BGR map image (gray unknown, white free, dark walls)
                 img = np.full((self.height, self.width, 3), 128, dtype=np.uint8)
                 free_mask = grid == 0
@@ -218,10 +330,12 @@ class LidarSlamMapper(Node):
                 cv2.arrowedLine(big, rp, (hx, hy), (0, 90, 255), 3, tipLength=0.35)
 
                 cv2.rectangle(big, (0, 0), (big.shape[1], 30), (24, 28, 34), -1)
+                slip_txt = " | SLIP" if self.slip_detected else ""
+                hdr_col = (80, 110, 255) if self.slip_detected else (235, 240, 245)
                 cv2.putText(
                     big,
-                    f"SLAM Map | Explored: {pct:.1f}% | Cells: {known_cnt} | Pose: ({self.rx:+.2f},{self.ry:+.2f}m)",
-                    (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (235, 240, 245), 1, cv2.LINE_AA
+                    f"SLAM | {pct:.1f}% | {known_cnt}c | Pose:({self.rx:+.2f},{self.ry:+.2f}m){slip_txt}",
+                    (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.50, hdr_col, 1, cv2.LINE_AA
                 )
                 cv2.imshow("unit_0 LiDAR SLAM Map", big)
                 cv2.waitKey(1)

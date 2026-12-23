@@ -182,7 +182,7 @@
           </surface>
         </collision>
         <visual name="laneA_ramp_up_vis">
-          <pose relative_to="arena_link">1.05000 -0.40000 0.12558 0.00000 -0.26180 0.00000</pose>
+          <pose relative_to="arena_link">1.05259 -0.40000 0.12092 0.00000 -0.26180 0.00000</pose>
           <geometry>
             <box>
               <size>0.93175 0.78000 0.02000</size>
@@ -194,7 +194,7 @@
           </material>
         </visual>
         <collision name="laneA_ramp_up_col">
-          <pose relative_to="arena_link">1.05000 -0.40000 0.12558 0.00000 -0.26180 0.00000</pose>
+          <pose relative_to="arena_link">1.05259 -0.40000 0.12092 0.00000 -0.26180 0.00000</pose>
           <geometry>
             <box>
               <size>0.93175 0.78000 0.02000</size>
@@ -210,7 +210,7 @@
           </surface>
         </collision>
         <visual name="laneA_ramp_down_vis">
-          <pose relative_to="arena_link">1.95000 -0.40000 0.12558 0.00000 0.26180 0.00000</pose>
+          <pose relative_to="arena_link">1.94741 -0.40000 0.12092 0.00000 0.26180 0.00000</pose>
           <geometry>
             <box>
               <size>0.93175 0.78000 0.02000</size>
@@ -222,7 +222,7 @@
           </material>
         </visual>
         <collision name="laneA_ramp_down_col">
-          <pose relative_to="arena_link">1.95000 -0.40000 0.12558 0.00000 0.26180 0.00000</pose>
+          <pose relative_to="arena_link">1.94741 -0.40000 0.12092 0.00000 0.26180 0.00000</pose>
           <geometry>
             <box>
               <size>0.93175 0.78000 0.02000</size>
@@ -238,10 +238,10 @@
           </surface>
         </collision>
         <visual name="laneA_krail_crest_top_vis">
-          <pose relative_to="arena_link">1.50000 -0.40000 0.28365 0.00000 0.00000 0.00000</pose>
+          <pose relative_to="arena_link">1.50000 -0.40000 0.22274 0.00000 0.00000 0.00000</pose>
           <geometry>
             <box>
-              <size>0.06000 0.76000 0.07500</size>
+              <size>0.12000 0.76000 0.14682</size>
             </box>
           </geometry>
           <material>
@@ -250,10 +250,10 @@
           </material>
         </visual>
         <collision name="laneA_krail_crest_top_col">
-          <pose relative_to="arena_link">1.50000 -0.40000 0.28365 0.00000 0.00000 0.00000</pose>
+          <pose relative_to="arena_link">1.50000 -0.40000 0.22274 0.00000 0.00000 0.00000</pose>
           <geometry>
             <box>
-              <size>0.06000 0.76000 0.07500</size>
+              <size>0.12000 0.76000 0.14682</size>
             </box>
           </geometry>
           <surface>
@@ -266,10 +266,10 @@
           </surface>
         </collision>
         <visual name="laneA_krail_crest_in_vis">
-          <pose relative_to="arena_link">1.36000 -0.40000 0.27365 0.00000 -0.32855 0.00000</pose>
+          <pose relative_to="arena_link">1.28417 -0.40000 0.21365 0.00000 -0.43016 0.00000</pose>
           <geometry>
             <box>
-              <size>0.23243 0.76000 0.02000</size>
+              <size>0.35207 0.76000 0.02000</size>
             </box>
           </geometry>
           <material>
@@ -278,10 +278,10 @@
           </material>
         </visual>
         <collision name="laneA_krail_crest_in_col">
-          <pose relative_to="arena_link">1.36000 -0.40000 0.27365 0.00000 -0.32855 0.00000</pose>
+          <pose relative_to="arena_link">1.28417 -0.40000 0.21365 0.00000 -0.43016 0.00000</pose>
           <geometry>
             <box>
-              <size>0.23243 0.76000 0.02000</size>
+              <size>0.35207 0.76000 0.02000</size>
             </box>
           </geometry>
           <surface>
@@ -294,10 +294,10 @@
           </surface>
         </collision>
         <visual name="laneA_krail_crest_out_vis">
-          <pose relative_to="arena_link">1.64000 -0.40000 0.27365 0.00000 0.32855 0.00000</pose>
+          <pose relative_to="arena_link">1.71583 -0.40000 0.21365 0.00000 0.43016 0.00000</pose>
           <geometry>
             <box>
-              <size>0.23243 0.76000 0.02000</size>
+              <size>0.35207 0.76000 0.02000</size>
             </box>
           </geometry>
           <material>
@@ -306,10 +306,10 @@
           </material>
         </visual>
         <collision name="laneA_krail_crest_out_col">
-          <pose relative_to="arena_link">1.64000 -0.40000 0.27365 0.00000 0.32855 0.00000</pose>
+          <pose relative_to="arena_link">1.71583 -0.40000 0.21365 0.00000 0.43016 0.00000</pose>
           <geometry>
             <box>
-              <size>0.23243 0.76000 0.02000</size>
+              <size>0.35207 0.76000 0.02000</size>
             </box>
           </geometry>
           <surface>
@@ -381,7 +381,7 @@
           <pose relative_to="arena_link">0.95000 0.40000 0.06000 0.00000 0.00000 0.00000</pose>
           <geometry>
             <box>
-              <size>0.06000 0.76000 0.10000</size>
+              <size>0.12000 0.76000 0.10000</size>
             </box>
           </geometry>
           <material>
@@ -393,7 +393,7 @@
           <pose relative_to="arena_link">0.95000 0.40000 0.06000 0.00000 0.00000 0.00000</pose>
           <geometry>
             <box>
-              <size>0.06000 0.76000 0.10000</size>
+              <size>0.12000 0.76000 0.10000</size>
             </box>
           </geometry>
           <surface>
@@ -406,10 +406,10 @@
           </surface>
         </collision>
         <visual name="laneB_krail_1_in_vis">
-          <pose relative_to="arena_link">0.81000 0.40000 0.05000 0.00000 -0.42663 0.00000</pose>
+          <pose relative_to="arena_link">0.76871 0.40000 0.05072 0.00000 -0.38051 0.00000</pose>
           <geometry>
             <box>
-              <size>0.24166 0.76000 0.02000</size>
+              <size>0.26926 0.76000 0.02000</size>
             </box>
           </geometry>
           <material>
@@ -418,10 +418,10 @@
           </material>
         </visual>
         <collision name="laneB_krail_1_in_col">
-          <pose relative_to="arena_link">0.81000 0.40000 0.05000 0.00000 -0.42663 0.00000</pose>
+          <pose relative_to="arena_link">0.76871 0.40000 0.05072 0.00000 -0.38051 0.00000</pose>
           <geometry>
             <box>
-              <size>0.24166 0.76000 0.02000</size>
+              <size>0.26926 0.76000 0.02000</size>
             </box>
           </geometry>
           <surface>
@@ -434,10 +434,10 @@
           </surface>
         </collision>
         <visual name="laneB_krail_1_out_vis">
-          <pose relative_to="arena_link">1.09000 0.40000 0.05000 0.00000 0.42663 0.00000</pose>
+          <pose relative_to="arena_link">1.13129 0.40000 0.05072 0.00000 0.38051 0.00000</pose>
           <geometry>
             <box>
-              <size>0.24166 0.76000 0.02000</size>
+              <size>0.26926 0.76000 0.02000</size>
             </box>
           </geometry>
           <material>
@@ -446,10 +446,10 @@
           </material>
         </visual>
         <collision name="laneB_krail_1_out_col">
-          <pose relative_to="arena_link">1.09000 0.40000 0.05000 0.00000 0.42663 0.00000</pose>
+          <pose relative_to="arena_link">1.13129 0.40000 0.05072 0.00000 0.38051 0.00000</pose>
           <geometry>
             <box>
-              <size>0.24166 0.76000 0.02000</size>
+              <size>0.26926 0.76000 0.02000</size>
             </box>
           </geometry>
           <surface>
@@ -465,7 +465,7 @@
           <pose relative_to="arena_link">1.95000 0.40000 0.06000 0.00000 0.00000 0.00000</pose>
           <geometry>
             <box>
-              <size>0.06000 0.76000 0.10000</size>
+              <size>0.12000 0.76000 0.10000</size>
             </box>
           </geometry>
           <material>
@@ -477,7 +477,7 @@
           <pose relative_to="arena_link">1.95000 0.40000 0.06000 0.00000 0.00000 0.00000</pose>
           <geometry>
             <box>
-              <size>0.06000 0.76000 0.10000</size>
+              <size>0.12000 0.76000 0.10000</size>
             </box>
           </geometry>
           <surface>
@@ -490,10 +490,10 @@
           </surface>
         </collision>
         <visual name="laneB_krail_2_in_vis">
-          <pose relative_to="arena_link">1.81000 0.40000 0.05000 0.00000 -0.42663 0.00000</pose>
+          <pose relative_to="arena_link">1.76871 0.40000 0.05072 0.00000 -0.38051 0.00000</pose>
           <geometry>
             <box>
-              <size>0.24166 0.76000 0.02000</size>
+              <size>0.26926 0.76000 0.02000</size>
             </box>
           </geometry>
           <material>
@@ -502,10 +502,10 @@
           </material>
         </visual>
         <collision name="laneB_krail_2_in_col">
-          <pose relative_to="arena_link">1.81000 0.40000 0.05000 0.00000 -0.42663 0.00000</pose>
+          <pose relative_to="arena_link">1.76871 0.40000 0.05072 0.00000 -0.38051 0.00000</pose>
           <geometry>
             <box>
-              <size>0.24166 0.76000 0.02000</size>
+              <size>0.26926 0.76000 0.02000</size>
             </box>
           </geometry>
           <surface>
@@ -518,10 +518,10 @@
           </surface>
         </collision>
         <visual name="laneB_krail_2_out_vis">
-          <pose relative_to="arena_link">2.09000 0.40000 0.05000 0.00000 0.42663 0.00000</pose>
+          <pose relative_to="arena_link">2.13129 0.40000 0.05072 0.00000 0.38051 0.00000</pose>
           <geometry>
             <box>
-              <size>0.24166 0.76000 0.02000</size>
+              <size>0.26926 0.76000 0.02000</size>
             </box>
           </geometry>
           <material>
@@ -530,10 +530,10 @@
           </material>
         </visual>
         <collision name="laneB_krail_2_out_col">
-          <pose relative_to="arena_link">2.09000 0.40000 0.05000 0.00000 0.42663 0.00000</pose>
+          <pose relative_to="arena_link">2.13129 0.40000 0.05072 0.00000 0.38051 0.00000</pose>
           <geometry>
             <box>
-              <size>0.24166 0.76000 0.02000</size>
+              <size>0.26926 0.76000 0.02000</size>
             </box>
           </geometry>
           <surface>
@@ -546,10 +546,10 @@
           </surface>
         </collision>
         <visual name="laneB_pinch_1_vis">
-          <pose relative_to="arena_link">1.45000 0.11000 0.09000 0.00000 0.00000 0.55000</pose>
+          <pose relative_to="arena_link">1.45000 0.11000 0.11000 0.00000 0.00000 0.55000</pose>
           <geometry>
             <box>
-              <size>0.18000 0.05000 0.16000</size>
+              <size>0.18000 0.05000 0.20000</size>
             </box>
           </geometry>
           <material>
@@ -558,10 +558,10 @@
           </material>
         </visual>
         <collision name="laneB_pinch_1_col">
-          <pose relative_to="arena_link">1.45000 0.11000 0.09000 0.00000 0.00000 0.55000</pose>
+          <pose relative_to="arena_link">1.45000 0.11000 0.11000 0.00000 0.00000 0.55000</pose>
           <geometry>
             <box>
-              <size>0.18000 0.05000 0.16000</size>
+              <size>0.18000 0.05000 0.20000</size>
             </box>
           </geometry>
           <surface>
@@ -574,10 +574,10 @@
           </surface>
         </collision>
         <visual name="laneB_pinch_2_vis">
-          <pose relative_to="arena_link">1.45000 0.69000 0.09000 0.00000 0.00000 -0.55000</pose>
+          <pose relative_to="arena_link">1.45000 0.69000 0.11000 0.00000 0.00000 -0.55000</pose>
           <geometry>
             <box>
-              <size>0.18000 0.05000 0.16000</size>
+              <size>0.18000 0.05000 0.20000</size>
             </box>
           </geometry>
           <material>
@@ -586,10 +586,10 @@
           </material>
         </visual>
         <collision name="laneB_pinch_2_col">
-          <pose relative_to="arena_link">1.45000 0.69000 0.09000 0.00000 0.00000 -0.55000</pose>
+          <pose relative_to="arena_link">1.45000 0.69000 0.11000 0.00000 0.00000 -0.55000</pose>
           <geometry>
             <box>
-              <size>0.18000 0.05000 0.16000</size>
+              <size>0.18000 0.05000 0.20000</size>
             </box>
           </geometry>
           <surface>
@@ -602,10 +602,10 @@
           </surface>
         </collision>
         <visual name="center_lane_divider_vis">
-          <pose relative_to="arena_link">1.50000 0.00000 0.09000 0.00000 0.00000 0.00000</pose>
+          <pose relative_to="arena_link">1.50000 0.00000 0.11000 0.00000 0.00000 0.00000</pose>
           <geometry>
             <box>
-              <size>1.80000 0.03000 0.16000</size>
+              <size>1.80000 0.03000 0.20000</size>
             </box>
           </geometry>
           <material>
@@ -614,10 +614,10 @@
           </material>
         </visual>
         <collision name="center_lane_divider_col">
-          <pose relative_to="arena_link">1.50000 0.00000 0.09000 0.00000 0.00000 0.00000</pose>
+          <pose relative_to="arena_link">1.50000 0.00000 0.11000 0.00000 0.00000 0.00000</pose>
           <geometry>
             <box>
-              <size>1.80000 0.03000 0.16000</size>
+              <size>1.80000 0.03000 0.20000</size>
             </box>
           </geometry>
           <surface>
@@ -770,10 +770,10 @@
           </surface>
         </collision>
         <visual name="goal_red_pinch_1_vis">
-          <pose relative_to="arena_link">3.25000 -0.58000 0.09000 0.00000 0.00000 -0.60000</pose>
+          <pose relative_to="arena_link">3.25000 -0.58000 0.11000 0.00000 0.00000 -0.60000</pose>
           <geometry>
             <box>
-              <size>0.20000 0.05000 0.16000</size>
+              <size>0.20000 0.05000 0.20000</size>
             </box>
           </geometry>
           <material>
@@ -782,10 +782,10 @@
           </material>
         </visual>
         <collision name="goal_red_pinch_1_col">
-          <pose relative_to="arena_link">3.25000 -0.58000 0.09000 0.00000 0.00000 -0.60000</pose>
+          <pose relative_to="arena_link">3.25000 -0.58000 0.11000 0.00000 0.00000 -0.60000</pose>
           <geometry>
             <box>
-              <size>0.20000 0.05000 0.16000</size>
+              <size>0.20000 0.05000 0.20000</size>
             </box>
           </geometry>
           <surface>
@@ -798,10 +798,10 @@
           </surface>
         </collision>
         <visual name="goal_red_pinch_2_vis">
-          <pose relative_to="arena_link">3.25000 -0.22000 0.09000 0.00000 0.00000 0.60000</pose>
+          <pose relative_to="arena_link">3.25000 -0.22000 0.11000 0.00000 0.00000 0.60000</pose>
           <geometry>
             <box>
-              <size>0.20000 0.05000 0.16000</size>
+              <size>0.20000 0.05000 0.20000</size>
             </box>
           </geometry>
           <material>
@@ -810,10 +810,10 @@
           </material>
         </visual>
         <collision name="goal_red_pinch_2_col">
-          <pose relative_to="arena_link">3.25000 -0.22000 0.09000 0.00000 0.00000 0.60000</pose>
+          <pose relative_to="arena_link">3.25000 -0.22000 0.11000 0.00000 0.00000 0.60000</pose>
           <geometry>
             <box>
-              <size>0.20000 0.05000 0.16000</size>
+              <size>0.20000 0.05000 0.20000</size>
             </box>
           </geometry>
           <surface>

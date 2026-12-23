@@ -24,9 +24,13 @@ from geometry_msgs.msg import Point
 from sensor_msgs.msg import PointCloud2, LaserScan
 from std_msgs.msg import String, ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
+try:
+    from .nav_utils import LIDAR_HEIGHT_ABOVE_GROUND_M, analyze_terrain_points
+except ImportError:
+    from nav_utils import LIDAR_HEIGHT_ABOVE_GROUND_M, analyze_terrain_points
 
 
-LIDAR_HEIGHT_M = 0.1785  # lidar_scan_frame height above ground (0.146 + 0.0325)
+LIDAR_HEIGHT_M = LIDAR_HEIGHT_ABOVE_GROUND_M  # exact lidar_scan_frame height above ground
 
 
 def unpack_xyz(msg: PointCloud2):
@@ -35,10 +39,10 @@ def unpack_xyz(msg: PointCloud2):
     if not {"x", "y", "z"}.issubset(offs):
         return np.empty((0, 3), dtype=np.float32)
     n_pts = msg.width * msg.height
-    if n_pts == 0:
-        return np.empty((0, 3), dtype=np.float32)
     step = msg.point_step
-    buf = np.frombuffer(msg.data, dtype=np.uint8).reshape(n_pts, step)
+    if n_pts == 0 or step < 12 or len(msg.data) < n_pts * step:
+        return np.empty((0, 3), dtype=np.float32)
+    buf = np.frombuffer(msg.data, dtype=np.uint8)[:n_pts * step].reshape(n_pts, step)
     xs = buf[:, offs["x"]:offs["x"] + 4].view(np.float32).ravel()
     ys = buf[:, offs["y"]:offs["y"] + 4].view(np.float32).ravel()
     zs = buf[:, offs["z"]:offs["z"] + 4].view(np.float32).ravel()
@@ -66,43 +70,14 @@ class LidarTerrainNode(Node):
         if pts.shape[0] == 0:
             return
 
-        # Forward corridor ROI in lidar_scan_frame: X in [0.14, 1.80], Y in [-0.38, +0.38]
-        roi = pts[(pts[:, 0] > 0.14) & (pts[:, 0] < 1.80) & (np.abs(pts[:, 1]) < 0.38)]
-        z_ground_rel = roi[:, 2] + LIDAR_HEIGHT_M  # Height above nominal rover ground plane
-
-        # Low terrain points (< 0.25 m above ground) for slope & K-rail analysis
-        ground_pts = roi[z_ground_rel < 0.25]
-        ground_z = z_ground_rel[z_ground_rel < 0.25]
-
-        slope_deg = 0.0
-        max_step_m = 0.0
-        nearest_krail_m = None
-
-        if ground_pts.shape[0] >= 10:
-            xs = ground_pts[:, 0]
-            # Fit slope over lowest 45% points per range bin to ignore step tops
-            if np.ptp(xs) > 0.20:
-                a, _b = np.polyfit(xs, ground_z, 1)
-                slope_deg = float(math.degrees(math.atan(a)))
-            # Detect 10cm K-rail / step jumps (4 cm .. 18 cm above fitted plane)
-            plane_z = a * xs + _b if np.ptp(xs) > 0.20 else np.zeros_like(xs)
-            dz = ground_z - plane_z
-            steps = ground_pts[(dz > 0.04) & (dz < 0.18)]
-            if steps.shape[0] >= 3:
-                max_step_m = float(np.max(dz[(dz > 0.04) & (dz < 0.18)]))
-                nearest_krail_m = float(np.min(steps[:, 0]))
-
-        # Overhead negotiate bar check (0.04..0.16 m above lidar_scan_frame -> 0.22..0.34 m above ground)
-        overhead = roi[(roi[:, 2] > 0.02) & (roi[:, 2] < 0.16)]
-        overhead_m = float(np.min(overhead[:, 0])) if overhead.shape[0] >= 3 else None
-
-        # Recommend flipper posture
-        if nearest_krail_m is not None and nearest_krail_m < 0.45:
-            flipper_rec = "CLIMB_APPROACH (+0.45 rad UP)"
-        elif abs(slope_deg) > 8.0:
-            flipper_rec = "RAMP_SUPPORT (+0.20 rad)"
-        else:
-            flipper_rec = "LEVEL (0.00 rad)"
+        result = analyze_terrain_points(pts, lidar_height_m=LIDAR_HEIGHT_M)
+        roi = result["roi"]
+        z_ground_rel = result["z_ground_rel"]
+        slope_deg = result["slope_deg"]
+        max_step_m = result["max_step_m"]
+        nearest_krail_m = result["nearest_krail_m"]
+        overhead_m = result["overhead_bar_m"]
+        flipper_rec = result["recommended_flippers"]
 
         # Publish color-coded terrain points + status text marker in RViz2
         ma = MarkerArray()

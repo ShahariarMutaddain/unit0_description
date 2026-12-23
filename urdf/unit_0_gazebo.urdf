@@ -6911,23 +6911,43 @@
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Track_FL_1">
-    <mu1>0.60</mu1>
-    <mu2>0.60</mu2>
+    <mu1>0.12</mu1>
+    <mu2>0.12</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Track_FR_1">
-    <mu1>0.60</mu1>
-    <mu2>0.60</mu2>
+    <mu1>0.12</mu1>
+    <mu2>0.12</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Track_RL_1">
-    <mu1>0.60</mu1>
-    <mu2>0.60</mu2>
+    <mu1>0.12</mu1>
+    <mu2>0.12</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Track_RR_1">
-    <mu1>0.60</mu1>
-    <mu2>0.60</mu2>
+    <mu1>0.12</mu1>
+    <mu2>0.12</mu2>
+    <self_collide>false</self_collide>
+  </gazebo>
+  <gazebo reference="Flipper_Front_L_1">
+    <mu1>0.08</mu1>
+    <mu2>0.08</mu2>
+    <self_collide>false</self_collide>
+  </gazebo>
+  <gazebo reference="Flipper_Front_R_1">
+    <mu1>0.08</mu1>
+    <mu2>0.08</mu2>
+    <self_collide>false</self_collide>
+  </gazebo>
+  <gazebo reference="Flipper_Rear_L_1">
+    <mu1>0.08</mu1>
+    <mu2>0.08</mu2>
+    <self_collide>false</self_collide>
+  </gazebo>
+  <gazebo reference="Flipper_Rear_R_1">
+    <mu1>0.08</mu1>
+    <mu2>0.08</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Fix_Depth_Camera">
@@ -7005,7 +7025,7 @@
       <right_joint>Rev_Wheel_Rear_R</right_joint>
       <wheel_separation>0.160</wheel_separation>
       <wheel_radius>0.035</wheel_radius>
-      <max_linear_acceleration>3.5</max_linear_acceleration>
+      <max_linear_acceleration>1.5</max_linear_acceleration>
       <min_angular_acceleration>-6.0</min_angular_acceleration>
       <max_angular_acceleration>6.0</max_angular_acceleration>
       <min_linear_velocity>-0.289</min_linear_velocity>

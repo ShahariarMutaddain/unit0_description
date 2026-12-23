@@ -26,6 +26,19 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from std_msgs.msg import Float64, String
 
+try:
+    from .nav_utils import (
+        clamp_drive_command,
+        clamp_front_flipper_joint,
+        clamp_rear_flipper_joint,
+    )
+except ImportError:
+    from nav_utils import (
+        clamp_drive_command,
+        clamp_front_flipper_joint,
+        clamp_rear_flipper_joint,
+    )
+
 
 class PwmLimiterNode(Node):
     def __init__(self):
@@ -61,17 +74,16 @@ class PwmLimiterNode(Node):
 
     def on_cmd_raw(self, msg: Twist):
         out = Twist()
-        out.linear.x = max(-self.max_v, min(self.max_v, float(msg.linear.x) * self.pwm_duty))
-        out.angular.z = max(-self.max_w, min(self.max_w, float(msg.angular.z) * self.pwm_duty))
+        out.linear.x, out.angular.z = clamp_drive_command(msg.linear.x, msg.angular.z, self.pwm_duty)
         self.cmd_pub.publish(out)
 
     def on_front_raw(self, msg: Float64):
-        # User convention: + = tips UP -> Rev_CrossShaft_Front = -cmd
-        self.tgt_front = max(-1.047, min(1.570, -float(msg.data)))
+        # User convention: + = tips UP -> Rev_CrossShaft_Front = -cmd within [-1.570, +1.047]
+        self.tgt_front = clamp_front_flipper_joint(msg.data)
 
     def on_rear_raw(self, msg: Float64):
-        # User convention: + = tips UP -> Rev_CrossShaft_Rear = +cmd
-        self.tgt_rear = max(-1.047, min(1.570, float(msg.data)))
+        # User convention: + = tips UP -> Rev_CrossShaft_Rear = +cmd within [-1.047, +1.570]
+        self.tgt_rear = clamp_rear_flipper_joint(msg.data)
 
     def step(self):
         now = time.monotonic()
