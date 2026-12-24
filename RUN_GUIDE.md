@@ -53,40 +53,54 @@ The reference's `GZ_SIM_RESOURCE_PATH="$PWD:..."` is needed for its checkout-loc
 
 The committed `urdf/unit_0.urdf`, `urdf/unit_0_gazebo.urdf`, and `worlds/rmrc_2026_arena.sdf` are runtime inputs installed by `CMakeLists.txt`; `colcon build` does not regenerate them. `scripts/generate_unit0_gazebo_urdf.py` can regenerate the Gazebo-specific URDF from the committed base URDF; `scripts/generate_rmrc_arena.py` regenerates the arena. `scripts/generate_unit0_urdf.py` is an upstream Fusion-data export generator and requires Fusion output JSON that is not included in this repository, so do not treat it as a routine workspace build step.
 
-## Recommended: one simulation/perception launch
+## Recommended: single-command, single-terminal launch (includes manual control)
 
-With both setup files sourced, run:
+With both setup files sourced, run **one line in one terminal**:
 
 ```bash
 ros2 launch unit0_description gazebo_only_cv_slam.launch.py
 ```
 
-This launch starts the arena and robot, ROS-Gazebo bridge, 40% PWM limiter, RGB-D detector, terrain analysis, LiDAR SLAM mapper, and autonomous navigation. `auto_start` defaults to `true`, so autonomous exploration begins at startup. `pwm_duty` defaults to `0.40` (40%); both arguments are declared by this launch. To begin in manual mode instead:
+This single command starts:
+- Gazebo Harmonic RMRC 2026C arena + `unit_0` rover (low-CoM physics, smooth damped contacts, anisotropic wheel friction, raised Lane A divider guardrail, and flush K-Rail wedges)
+- `ros_gz_bridge` sensor & actuator bridge
+- 40% PWM limiter (`max_v = 0.289 m/s`, `max_w = 1.20 rad/s` to prevent snap-turn sideways tipping)
+- RGB-D computer vision detector (`unit_0 Computer Vision` docked panel)
+- 3D LiDAR terrain analyzer & live occupancy-grid SLAM (`unit_0 LiDAR SLAM Map` window)
+- Autonomous navigation with closed-loop roll/pitch flipper stabilization and active stall/tip push-off recovery
+- Built-in **`unit_0 Control Panel`** GUI window (zero extra apt dependencies; clickable buttons + keyboard bindings, live roll/pitch/flipper/mode status, gracefully skipped if no `DISPLAY` is available)
+
+Launch arguments:
+- `pwm_duty` (default `0.40`): motor PWM duty ratio (40%).
+- `auto_start` (default `true`): start autonomous exploration immediately; set `auto_start:=false` to begin in manual mode.
+- `enable_manual_control` (default `true`): open the built-in GUI control panel automatically; set `enable_manual_control:=false` for headless runs.
+
+To begin in manual mode in a single terminal:
 
 ```bash
 ros2 launch unit0_description gazebo_only_cv_slam.launch.py auto_start:=false
 ```
 
-`auto_start:=false` still spawns the robot and starts its sensors, but intentionally disables autonomous motion. The combined launch does **not** start keyboard teleop, so the rover will stay still until you start the teleop node. For immediate manual driving, open a second sourced terminal, run the command below, focus that terminal, then press `W` once; press `Space` to stop:
+Because `ros2 launch` multiplexes child terminal output, manual control inside the single launch uses the **`unit_0 Control Panel`** GUI window rather than raw TTY stdin. Click any button directly, or click the control panel window to focus it and use the keyboard:
+
+| Key / Button | Action |
+|---|---|
+| `W` / `S` | Forward / backward; immediately overrides Auto OFF |
+| `A` / `D` | Pivot left / right; immediately overrides Auto OFF |
+| `I` / `K` | Front flipper up / down (`+UP` / `-DOWN`) |
+| `U` / `J` | Rear flipper up / down (`+UP` / `-DOWN`) |
+| `N` | Toggle autonomous navigation ON / OFF |
+| `Space` (`STOP`) | Stop tracks and switch to manual |
+| `R` (`RESET FLIPPERS`) | Reset both flippers to neutral (`0.0 rad`) |
+| `Q` / Esc / Close | Close the control panel safely without stopping Gazebo |
+
+Drive commands are passed through the launch's 40% PWM limiter (`0.289 m/s`, `1.20 rad/s`). The control panel subscribes to `/auto/status`, `/unit0/auto_enable`, `/odom`, `/gz/joint_states`, and `/motor/pwm_status`, so its Auto/Manual toggle, roll/pitch bars, and flipper schematic always stay in sync with the running simulation.
+
+If you prefer a standalone terminal-only keyboard teleop (for example over SSH or without the GUI panel), open a second sourced terminal and run:
 
 ```bash
 ros2 run unit0_description teleop_panel.py
 ```
-
-Controls in the teleop terminal:
-
-| Key | Action |
-|---|---|
-| `W` / `S` | Forward / backward; switches navigation to manual |
-| `A` / `D` | Pivot left / right; switches navigation to manual |
-| `I` / `K` | Front flipper up / down |
-| `U` / `J` | Rear flipper up / down |
-| `N` | Toggle autonomous navigation on / off |
-| `Space` | Stop tracks and switch to manual |
-| `R` | Reset both flippers |
-| `Q` | Quit the teleop node |
-
-Drive commands are passed through the launch's 40% PWM limiter. With the default autonomous startup, press `N` once to pause autonomy for manual driving and again to resume. With `auto_start:=false`, the teleop panel initially assumes autonomy is on: a first `N` re-sends OFF and a second `N` enables it. Pressing a drive key also sends OFF before manual motion, so `W` is the direct first movement command in manual mode.
 
 ## Expected Gazebo and SLAM displays
 
@@ -131,6 +145,7 @@ For the split workflow, check `/depth_camera/image_raw` instead of `/depth_camer
 
 - **No raw camera frames:** confirm the Gazebo world is open and not paused, then check `ros2 topic hz /depth_camera/image` (combined launch) or `/depth_camera/image_raw` (split launch). The detector logs `[CV] 0 camera frames received yet on /depth_camera/image (check Gazebo sensors)` while waiting. The Gazebo raw panel uses Gazebo topic `depth_camera/image`.
 - **No annotated Computer Vision output:** check `ros2 topic hz /vision/annotated_image` and confirm the `unit0_vision_detector` node is running (`ros2 node list`). Its waiting placeholder should be published even before raw frames arrive. Incoming RGB-D frames are decoded directly in NumPy and outgoing annotated frames are serialized as tightly packed `rgb8` ROS `Image` messages, avoiding both Jazzy `cv_bridge` failures and Gazebo Harmonic's `ImageDisplay` ignoring `BGR_INT8` frames. If ROS messages are present but Gazebo's panel is blank, use the combined launch or the supported split workflow: both bridge `/vision/annotated_image` to Gazebo and use the world ImageDisplay panel configured for that topic.
-- **SLAM pose drifts ahead of Gazebo or rover stalls on a ramp:** `worlds/rmrc_2026_arena.sdf` now seats the Lane A crest K-Rail wedges and both ramp ends flush (0 mm lip), and `urdf/unit_0_gazebo.urdf` keeps passive flipper skids low-friction so wheels keep traction. `lidar_slam_mapper.py` aligns vertical-wall 3D scans to the map to reject wheel-slip drift and publishes `slip_detected` in `/slam/status`; `autonomous_nav_node.py` waits for sensors on startup and triggers reverse+pivot `STALL_RECOVERY` if the LiDAR view stays frozen during forward drive (even when wheel odometry advances).
+- **SLAM pose drifts ahead of Gazebo or rover stalls on a ramp:** `worlds/rmrc_2026_arena.sdf` seats the Lane A crest K-Rail wedges and both ramp ends flush (0 mm lip), and `urdf/unit_0_gazebo.urdf` keeps passive flipper skids/wheels low-friction so wheels keep traction. `lidar_slam_mapper.py` aligns vertical-wall 3D scans to the map to reject wheel-slip drift and publishes `slip_detected` in `/slam/status`; `autonomous_nav_node.py` waits for sensors on startup and triggers active flipper push-off + reverse + pivot (`STALL_RECOVERY_FLIPPER_PUSH` / `STALL_RECOVERY_BACK` / `STALL_RECOVERY_TURN`) if the LiDAR view stays frozen during forward drive.
+- **Rover tipping sideways or flippers not stabilizing:** `scripts/generate_unit0_gazebo_urdf.py` lowers the Gazebo rover's mass/CoM from the 19.6 kg Fusion default (1.22 kg LiDAR at `z=0.166 m`) to a realistic 6.9 kg low-CoM distribution (`0.048 m` above ground), sets anisotropic wheel friction (`mu1=1.6`, `mu2=0.85`, damped contact `kp=1e5, kd=25`), makes all passive flipper wheels/skids low-friction (`mu=0.12`), adds cross-shaft damping (`0.35`) with clamped PID (`p=40, i=0.5, d=2.5, ±40 N·m`), and caps `DiffDrive` yaw rate/accel (`1.20 rad/s`, `2.80 rad/s²`). `scripts/generate_rmrc_arena.py` raises `center_lane_divider` to `0.36 m` above the deck (guardrail above the `0.296 m` Lane A crest K-Rail) and widens the goal pinch throat to `0.326 m`. `autonomous_nav_node.py` reads roll/pitch from `/odom` and deploys flippers downward as wide outriggers (`ANTI_TIP_BRACE`), pitch braces (`PITCH_UP_BRACE`/`PITCH_DOWN_BRACE`), and active push-off rock cycles (`TIP_RECOVERY_FLIPPERS` and `STALL_RECOVERY_FLIPPER_PUSH`).
 - **Rover not visible in the 3D view:** the expected spawn is `(0, -0.40, 0.0105)` m, yaw `0`, on the start-bay deck. Entity Tree presence confirms the model was accepted by the simulator, but not that it was inserted into the render scene. The world therefore declares `GzSceneManager` after `MinimalScene`, as required by Gazebo Harmonic's documented scene setup. If the viewport is still blank on a rebuilt workspace, check for `--gui-config` overrides or GUI/render-plugin load errors, then select `3D View` and reset its camera if it was manually reoriented. Both image panels stay docked so they do not float over the arena.
 - **No SLAM view or a static map:** the combined and split launchers set the mapper's `show_window` parameter true; the OpenCV window needs a desktop GUI. Check `ros2 topic hz /odom`, the active launch's LiDAR name (`/lidar` combined, `/lidar/scan` split), `ros2 topic hz /map`, and `ros2 topic echo /slam/status --once`. For the split RViz view, keep terminals 1, 2, and 4 running; the configured RViz map display subscribes to `/map`.

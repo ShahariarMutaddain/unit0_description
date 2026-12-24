@@ -95,12 +95,12 @@ class Unit0Teleop(Node):
                         self.manual_active = True
                         if self.auto:
                             self.set_auto(False)
-                        self.v, self.w = 0.0, 4.00   # -> 1.60 rad/s after 40% PWM scaler
+                        self.v, self.w = 0.0, 3.00   # -> 1.20 rad/s after 40% PWM scaler
                     elif k == "d":
                         self.manual_active = True
                         if self.auto:
                             self.set_auto(False)
-                        self.v, self.w = 0.0, -4.00
+                        self.v, self.w = 0.0, -3.00
                     elif k == " ":
                         self.manual_active = True
                         if self.auto:

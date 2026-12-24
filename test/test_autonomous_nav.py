@@ -6,11 +6,13 @@ from unit0_description.nav_utils import (
     LIDAR_HEIGHT_ABOVE_GROUND_M,
     NavStateMachine,
     RAW_DRIVE_SPEED,
+    RAW_MAX_ANGULAR,
     RAW_REVERSE_SPEED,
     analyze_terrain_points,
     clamp_drive_command,
     clamp_front_flipper_joint,
     clamp_rear_flipper_joint,
+    compute_attitude_stabilization,
     compute_cloud_sectors,
     correlative_scan_match,
     filter_vertical_wall_points,
@@ -164,10 +166,41 @@ class NavUtilsTest(unittest.TestCase):
         # Rear mirrors limits: [-1.047, +1.570]
         self.assertAlmostEqual(clamp_rear_flipper_joint(1.50), 1.50, places=4)
         self.assertAlmostEqual(clamp_rear_flipper_joint(-1.50), -1.047, places=4)
-        # 40% PWM drive envelope
+        # 40% PWM drive envelope (aligned with DiffDrive max_angular_velocity = 1.20 rad/s)
         vx, wz = clamp_drive_command(0.722, 4.0, 0.40)
         self.assertAlmostEqual(vx, 0.2888, places=4)
-        self.assertAlmostEqual(wz, 1.60, places=4)
+        self.assertAlmostEqual(wz, RAW_MAX_ANGULAR * 0.40, places=4)
+        self.assertAlmostEqual(wz, 1.20, places=4)
+
+    def test_attitude_stabilization_pitch_and_roll_sign_conventions(self):
+        # Climbing uphill (nose UP -> negative pitch): rear flipper braces DOWN, front stays neutral/low
+        vx, wz, f_up, r_up, mode = compute_attitude_stabilization(
+            roll_rad=0.0, pitch_rad=math.radians(-15.0),
+            linear_x=RAW_DRIVE_SPEED, angular_z=0.2, front_up=0.24, rear_up=0.0,
+        )
+        self.assertEqual(mode, "PITCH_UP_BRACE")
+        self.assertLess(r_up, -0.30)
+        self.assertLessEqual(f_up, 0.06)
+
+        # Descending downhill (nose DOWN -> positive pitch): front flipper drops DOWN to prevent nose-dive
+        vx2, wz2, f_up2, r_up2, mode2 = compute_attitude_stabilization(
+            roll_rad=0.0, pitch_rad=math.radians(15.0),
+            linear_x=RAW_DRIVE_SPEED, angular_z=0.2, front_up=0.0, rear_up=0.20,
+        )
+        self.assertEqual(mode2, "PITCH_DOWN_BRACE")
+        self.assertLess(f_up2, -0.30)
+        self.assertLessEqual(r_up2, 0.08)
+
+        # Moderate lateral roll: both flippers deploy DOWN as outriggers and speed/yaw are damped
+        vx3, wz3, f_up3, r_up3, mode3 = compute_attitude_stabilization(
+            roll_rad=math.radians(20.0), pitch_rad=0.0,
+            linear_x=RAW_DRIVE_SPEED, angular_z=2.0, front_up=0.10, rear_up=0.10,
+        )
+        self.assertEqual(mode3, "ANTI_TIP_BRACE")
+        self.assertLess(vx3, RAW_DRIVE_SPEED * 0.45)
+        self.assertLessEqual(abs(wz3), 0.55)
+        self.assertLess(f_up3, -0.30)
+        self.assertLess(r_up3, -0.30)
 
 
 class AutonomousNavStateMachineTest(unittest.TestCase):
@@ -196,20 +229,66 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
         self.assertEqual(out["state"], "INIT_WAIT_SENSORS")
         self.assertEqual(out["linear_x"], 0.0)
 
-    def test_stall_slip_recovery_triggers_reverse_then_pivot_even_when_odom_advances(self):
+    def test_stall_slip_recovery_triggers_flipper_push_reverse_then_pivot(self):
         sm = NavStateMachine(enabled=True, stall_cycles=6)
         frozen_scan = tuple([1.2] * 12)
         states = []
+        push_outs = []
         for i in range(10):
             # Odometry falsely climbs +0.05 m per tick while LiDAR scan stays frozen
             out = sm.step(**self._base_kwargs(odom_xy=(0.5 + 0.05 * i, 0.0), scan_signature=frozen_scan))
             states.append(out["state"])
-        self.assertIn("STALL_RECOVERY_BACK", states)
+            if out["state"] == "STALL_RECOVERY_FLIPPER_PUSH":
+                push_outs.append(out)
+        self.assertIn("STALL_RECOVERY_FLIPPER_PUSH", states)
+        # During high-center push-off, at least one flipper must press DOWN against the floor
+        self.assertTrue(any(o["flipper_front_up"] < -0.30 or o["flipper_rear_up"] < -0.30 for o in push_outs))
         # Continue ticking through reverse into pivot phase
-        for _ in range(10):
+        for _ in range(18):
             out = sm.step(**self._base_kwargs(scan_signature=frozen_scan))
             states.append(out["state"])
+        self.assertIn("STALL_RECOVERY_BACK", states)
         self.assertIn("STALL_RECOVERY_TURN", states)
+
+    def test_moderate_roll_triggers_anti_tip_brace_and_cuts_turn_rate(self):
+        sm = NavStateMachine(enabled=True)
+        out = sm.step(**self._base_kwargs(roll_rad=math.radians(19.0), left_avg=1.2, right_avg=0.2))
+        self.assertEqual(out["state"], "ANTI_TIP_BRACE")
+        self.assertEqual(out["stabilization_mode"], "ANTI_TIP_BRACE")
+        self.assertLess(abs(out["linear_x"]), 0.15)
+        self.assertLess(abs(out["angular_z"]), 0.55)
+        self.assertLess(out["flipper_front_up"], -0.30)
+        self.assertLess(out["flipper_rear_up"], -0.30)
+
+    def test_critical_roll_triggers_active_flipper_rock_recovery(self):
+        sm = NavStateMachine(enabled=True)
+        front_cmds, rear_cmds = [], []
+        for _ in range(14):
+            out = sm.step(**self._base_kwargs(roll_rad=math.radians(-34.0)))
+            self.assertEqual(out["state"], "TIP_RECOVERY_FLIPPERS")
+            self.assertLessEqual(out["linear_x"], 0.0)
+            front_cmds.append(out["flipper_front_up"])
+            rear_cmds.append(out["flipper_rear_up"])
+            # Always strictly inside URDF limits
+            self.assertGreaterEqual(clamp_front_flipper_joint(out["flipper_front_up"]), -1.570)
+            self.assertLessEqual(clamp_front_flipper_joint(out["flipper_front_up"]), 1.047)
+            self.assertGreaterEqual(clamp_rear_flipper_joint(out["flipper_rear_up"]), -1.047)
+            self.assertLessEqual(clamp_rear_flipper_joint(out["flipper_rear_up"]), 1.570)
+        # Must rock between strong down-push (<-0.55) and retract (>-0.30)
+        self.assertLess(min(front_cmds), -0.55)
+        self.assertGreater(max(front_cmds), -0.30)
+
+    def test_critical_pitch_pushes_dipping_end_down(self):
+        sm = NavStateMachine(enabled=True)
+        nose_down = sm.step(**self._base_kwargs(pitch_rad=math.radians(33.0)))
+        self.assertEqual(nose_down["state"], "TIP_RECOVERY_FLIPPERS")
+        self.assertLess(nose_down["flipper_front_up"], -0.60)
+        self.assertLess(nose_down["linear_x"], 0.0)
+
+        nose_up = sm.step(**self._base_kwargs(pitch_rad=math.radians(-33.0)))
+        self.assertEqual(nose_up["state"], "TIP_RECOVERY_FLIPPERS")
+        self.assertLess(nose_up["flipper_rear_up"], -0.60)
+        self.assertGreater(nose_up["linear_x"], 0.0)
 
     def test_goal_detection_ignores_distant_or_premature_green_target(self):
         sm = NavStateMachine(enabled=True)
@@ -237,14 +316,16 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
         sm = NavStateMachine(enabled=True)
         out_ramp = sm.step(**self._base_kwargs(slope_deg=15.0, left_avg=0.55, right_avg=0.25))
         self.assertEqual(out_ramp["state"], "CLIMB_15DEG_RAMP")
-        self.assertEqual(out_ramp["linear_x"], RAW_DRIVE_SPEED)
+        self.assertAlmostEqual(out_ramp["linear_x"], RAW_DRIVE_SPEED * 0.92, places=4)
         self.assertGreater(out_ramp["angular_z"], 0.0)  # center away from closer right wall
-        self.assertGreaterEqual(out_ramp["flipper_front_up"], 0.22)
+        self.assertGreaterEqual(out_ramp["flipper_front_up"], 0.20)
+        self.assertLess(out_ramp["flipper_rear_up"], -0.10)  # rear touches down for longitudinal stability
 
         out_krail = sm.step(**self._base_kwargs(nearest_krail_m=0.35, left_avg=0.25, right_avg=0.55))
         self.assertEqual(out_krail["state"], "CROSS_KRAIL_10CM")
         self.assertLess(out_krail["angular_z"], 0.0)
-        self.assertGreaterEqual(out_krail["flipper_front_up"], 0.45)
+        self.assertGreaterEqual(out_krail["flipper_front_up"], 0.40)
+        self.assertLess(out_krail["flipper_rear_up"], -0.10)
 
     def test_avoid_wall_holds_turn_direction_to_prevent_oscillation(self):
         sm = NavStateMachine(enabled=True)

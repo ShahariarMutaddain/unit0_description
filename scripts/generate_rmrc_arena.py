@@ -291,20 +291,22 @@ def main():
     add_krail_on_gable_ramp(
         link, "laneA_krail_crest", 1.50, -0.40,
         x_crest_in_foot, z_crest_foot, x_crest_out_foot, z_crest_foot,
-        peak_z, length_y=0.76, crest_height=0.045, top_width=0.12,
+        peak_z, length_y=0.78, crest_height=0.045, top_width=0.12,
     )
     # Red Negotiate overhead bar over Lane A exit (Z = 0.275 m above floor -> 18.2 cm rover clears underneath!)
     add_box(link, "laneA_negotiate_bar", (2.35, -0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
 
     # Lane B (North, Y = 0.00 .. +0.80): Flat + climbable 10 cm K-Rails + Red Pinch Points + Green/Blue targets
     add_box(link, "laneB_floor", (1.50, 0.40, 0.005, 0, 0, 0), (1.80, 0.78, 0.010), "plywood")
-    add_krail_with_ramps(link, "laneB_krail_1", 0.95, 0.40, floor_top_z, length_y=0.76, height=0.100, top_width=0.12, wedge_len=0.25)
-    add_krail_with_ramps(link, "laneB_krail_2", 1.95, 0.40, floor_top_z, length_y=0.76, height=0.100, top_width=0.12, wedge_len=0.25)
+    add_krail_with_ramps(link, "laneB_krail_1", 0.95, 0.40, floor_top_z, length_y=0.78, height=0.100, top_width=0.12, wedge_len=0.25)
+    add_krail_with_ramps(link, "laneB_krail_2", 1.95, 0.40, floor_top_z, length_y=0.78, height=0.100, top_width=0.12, wedge_len=0.25)
     # Red Pinch-Point angled V-blocks along Lane B walls (height 0.20 m -> visible to 2D horizontal LiDAR at 0.1815 m)
     add_box(link, "laneB_pinch_1", (1.45, 0.11, 0.11, 0, 0,  0.55), (0.18, 0.05, 0.20), "red_obs")
     add_box(link, "laneB_pinch_2", (1.45, 0.69, 0.11, 0, 0, -0.55), (0.18, 0.05, 0.20), "red_obs")
-    # Center divider wall between Lane A and Lane B (height 0.20 m -> top 0.21 m, cleanly visible to 2D & 3D LiDAR)
-    add_box(link, "center_lane_divider", (1.50, 0.0, 0.11, 0, 0, 0), (1.80, 0.03, 0.20), "wood")
+    # Center divider wall between Lane A and Lane B (height 0.36 m -> top 0.37 m, rises cleanly above
+    # the 0.296 m Lane A crest K-Rail so the rover cannot drive sideways off the ramp into Lane B,
+    # while still intersecting the 2D LiDAR plane at 0.1815 m and 3D wall band [0.04, 0.235] m).
+    add_box(link, "center_lane_divider", (1.50, 0.0, 0.19, 0, 0, 0), (1.80, 0.03, 0.36), "wood")
 
     # LINEAR Green & Blue targets mounted on middle bay walls (for CV detection)
     add_box(link, "green_linear_target", (1.05,  0.75, 0.15, 0, 0, 0), (0.16, 0.03, 0.12), "target_g")
@@ -314,8 +316,9 @@ def main():
     add_box(link, "goal_green_floor", (2.90, 0.0, 0.005, 0, 0, 0), (1.00, 1.60, 0.010), "green_pad")
     add_box(link, "goal_green_omni_target", (3.35, 0.20, 0.15, 0, 0, 0), (0.03, 0.16, 0.14), "target_g")
     add_box(link, "goal_red_negotiate_bar", (2.50, 0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
-    add_box(link, "goal_red_pinch_1", (3.25, -0.58, 0.11, 0, 0, -0.60), (0.20, 0.05, 0.20), "red_obs")
-    add_box(link, "goal_red_pinch_2", (3.25, -0.22, 0.11, 0, 0,  0.60), (0.20, 0.05, 0.20), "red_obs")
+    # Spaced so clear throat width (~0.326 m) exceeds unit_0 outer flipper width (0.291 m), avoiding sideways wedging.
+    add_box(link, "goal_red_pinch_1", (3.25, -0.64, 0.11, 0, 0, -0.60), (0.20, 0.05, 0.20), "red_obs")
+    add_box(link, "goal_red_pinch_2", (3.25, -0.16, 0.11, 0, 0,  0.60), (0.20, 0.05, 0.20), "red_obs")
 
     # Red Negotiate bar on Start bay exit
     add_box(link, "start_red_negotiate_bar", (0.55, -0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")

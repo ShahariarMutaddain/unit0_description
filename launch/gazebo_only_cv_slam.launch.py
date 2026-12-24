@@ -1,6 +1,7 @@
 from pathlib import Path
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -20,6 +21,10 @@ def generate_launch_description():
     auto_arg = DeclareLaunchArgument(
         "auto_start", default_value="true",
         description="Start autonomous SLAM exploration immediately",
+    )
+    manual_ctrl_arg = DeclareLaunchArgument(
+        "enable_manual_control", default_value="true",
+        description="Open built-in GUI manual/auto control panel inside this single launch",
     )
 
     gazebo = IncludeLaunchDescription(
@@ -64,6 +69,7 @@ def generate_launch_description():
     return LaunchDescription([
         pwm_arg,
         auto_arg,
+        manual_ctrl_arg,
         gazebo,
         spawn_robot,
         bridge,
@@ -100,6 +106,17 @@ def generate_launch_description():
             executable="autonomous_nav_node.py",
             name="unit0_autonomous_nav",
             output="screen",
+            parameters=[
+                {"use_sim_time": False},
+                {"auto_start": LaunchConfiguration("auto_start")},
+            ],
+        ),
+        Node(
+            package="unit0_description",
+            executable="control_panel_node.py",
+            name="unit0_control_panel",
+            output="screen",
+            condition=IfCondition(LaunchConfiguration("enable_manual_control")),
             parameters=[
                 {"use_sim_time": False},
                 {"auto_start": LaunchConfiguration("auto_start")},

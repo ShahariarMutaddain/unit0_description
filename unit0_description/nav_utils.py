@@ -22,11 +22,27 @@ OVERHEAD_BAR_MAX_Z_M = 0.34
 # Full-scale raw velocity commands (scaled by 0.40 inside pwm_limiter_node.py)
 RAW_DRIVE_SPEED = 0.722       # -> 0.289 m/s @ 40% PWM
 RAW_REVERSE_SPEED = -0.45     # -> -0.180 m/s @ 40% PWM
-RAW_TURN_AVOID = 2.80         # -> 1.12 rad/s @ 40% PWM
-RAW_TURN_RECOVERY = 2.40      # -> 0.96 rad/s @ 40% PWM
-RAW_TURN_PINCH = 2.20         # -> 0.88 rad/s @ 40% PWM
-RAW_TURN_GOAL_SCAN = 0.90     # -> 0.36 rad/s @ 40% PWM
+RAW_MAX_ANGULAR = 3.00        # -> 1.20 rad/s @ 40% PWM (matches DiffDrive max_angular_velocity)
+RAW_TURN_AVOID = 2.00         # -> 0.80 rad/s @ 40% PWM (gentle to prevent sideways snap-tipping)
+RAW_TURN_RECOVERY = 1.65      # -> 0.66 rad/s @ 40% PWM
+RAW_TURN_PINCH = 1.65         # -> 0.66 rad/s @ 40% PWM
+RAW_TURN_GOAL_SCAN = 0.80     # -> 0.32 rad/s @ 40% PWM
 
+# Closed-loop roll/pitch stability thresholds (radians derived from degrees)
+ROLL_CAUTION_DEG = 10.0
+ROLL_BRACE_DEG = 16.0
+ROLL_CRITICAL_DEG = 28.0
+PITCH_SUPPORT_DEG = 8.0
+PITCH_CRITICAL_DEG = 30.0
+
+# Flipper posture presets in user convention (+ = tips UP, - = tips DOWN against ground):
+# At -0.15 rad (-8.6 deg) the flipper bottom kisses the wheel ground plane.
+# At -0.32 rad (-18.3 deg) the flipper extends ~19 mm below wheels to brace at y = ±0.1275 m.
+# At -0.58..-0.65 rad the flipper pushes down firmly (~41..48 mm) to right/unstick the chassis.
+FLIPPER_TOUCH_DOWN = -0.16
+FLIPPER_BRACE_DOWN = -0.34
+FLIPPER_PUSH_DOWN = -0.62
+FLIPPER_RECOVERY_RETRACT = -0.20
 
 FRONT_JOINT_LOWER = -1.570  # +90 deg tips UP  (Rev_CrossShaft_Front URDF lower=-1.570796)
 FRONT_JOINT_UPPER = 1.047   # -60 deg tips DOWN (Rev_CrossShaft_Front URDF upper=+1.047198)
@@ -47,11 +63,85 @@ def clamp_rear_flipper_joint(rear_up_rad: float) -> float:
 def clamp_drive_command(linear_x: float, angular_z: float, pwm_duty: float):
     """Scale and clamp raw velocity commands to the PWM-capped envelope."""
     duty = max(0.10, min(1.00, float(pwm_duty)))
-    max_v = 0.722 * duty
-    max_w = 4.00 * duty
+    max_v = RAW_DRIVE_SPEED * duty
+    max_w = RAW_MAX_ANGULAR * duty
     vx = max(-max_v, min(max_v, float(linear_x) * duty))
     wz = max(-max_w, min(max_w, float(angular_z) * duty))
     return vx, wz
+
+
+def compute_attitude_stabilization(
+    roll_rad: float,
+    pitch_rad: float,
+    linear_x: float,
+    angular_z: float,
+    front_up: float,
+    rear_up: float,
+):
+    """Apply closed-loop roll/pitch flipper support and anti-tip velocity damping.
+
+    Conventions (verified against unit_0_gazebo.urdf and quat_to_rpy):
+      - roll_rad  > 0: right side (-Y) dips down; roll_rad < 0: left side (+Y) dips down.
+      - pitch_rad > 0: nose (+X) dips down (downhill / nose-dive).
+      - pitch_rad < 0: nose (+X) tilts up (uphill / wheelie).
+      - flipper_*_up > 0: tips UP; flipper_*_up < 0: tips DOWN into the floor/ramp to brace.
+
+    Returns (linear_x, angular_z, front_up, rear_up, mode_tag).
+    """
+    roll_deg = abs(math.degrees(roll_rad))
+    pitch_deg = math.degrees(pitch_rad)
+    abs_pitch_deg = abs(pitch_deg)
+    mode = None
+
+    # 1. Pitch support on slopes / crests (nose-down or nose-up tipping prevention)
+    if pitch_deg <= -PITCH_SUPPORT_DEG:
+        # Climbing / nose UP: lower rear flippers strongly as an anti-wheelie tail brace,
+        # keep front low/neutral so the rover tracks smoothly over crests instead of flipping back.
+        depth = min(0.18, 0.010 * (abs_pitch_deg - PITCH_SUPPORT_DEG))
+        rear_up = min(rear_up, FLIPPER_BRACE_DOWN - depth)
+        front_up = min(front_up, 0.06)
+        # Gentle speed reduction on steep climbs (> 20 deg)
+        if abs_pitch_deg > 20.0 and linear_x > 0.0:
+            linear_x *= 0.65
+        mode = "PITCH_UP_BRACE"
+    elif pitch_deg >= PITCH_SUPPORT_DEG:
+        # Descending / nose DOWN: drop front flippers to catch and widen longitudinal support.
+        depth = min(0.18, 0.010 * (pitch_deg - PITCH_SUPPORT_DEG))
+        front_up = min(front_up, FLIPPER_BRACE_DOWN - depth)
+        rear_up = min(rear_up, 0.08)
+        if pitch_deg > 20.0 and linear_x > 0.0:
+            linear_x *= 0.55
+        mode = "PITCH_DOWN_BRACE"
+
+    # 2. Lateral roll damping and outrigger flipper deployment
+    if roll_deg >= ROLL_BRACE_DEG:
+        # Moderate-to-high roll: deploy both flippers DOWN as wide outriggers (y=±0.1275 m),
+        # cut forward drive sharply, and suppress turning torque so we stop tipping further.
+        severity = min(1.0, (roll_deg - ROLL_BRACE_DEG) / max(1.0, ROLL_CRITICAL_DEG - ROLL_BRACE_DEG))
+        brace = FLIPPER_BRACE_DOWN - 0.14 * severity
+        front_up = min(front_up, brace)
+        rear_up = min(rear_up, brace)
+        v_scale = max(0.20, 0.40 * (1.0 - 0.5 * severity))
+        if abs(linear_x) > 0.0:
+            linear_x *= v_scale
+        # Gentle stabilizing bias only if driving: steer slightly downhill? No, cut aggressive yaw
+        # torque and damp angular velocity to <= 0.55 raw so lateral scrub stops rolling the body.
+        angular_z = max(-0.55, min(0.55, angular_z * 0.25))
+        mode = "ANTI_TIP_BRACE"
+    elif roll_deg >= ROLL_CAUTION_DEG:
+        # Mild roll caution: linearly taper speed & turn rate and lower flippers to touch down.
+        t = (roll_deg - ROLL_CAUTION_DEG) / max(1.0, ROLL_BRACE_DEG - ROLL_CAUTION_DEG)
+        linear_x *= (1.0 - 0.45 * t)
+        angular_z *= (1.0 - 0.55 * t)
+        front_up = min(front_up, FLIPPER_TOUCH_DOWN - 0.10 * t)
+        rear_up = min(rear_up, FLIPPER_TOUCH_DOWN - 0.10 * t)
+        if mode is None:
+            mode = "ROLL_CAUTION"
+
+    # Clamp flippers strictly inside URDF user-convention envelope [-1.047, +1.570]
+    front_up = max(-1.00, min(1.50, float(front_up)))
+    rear_up = max(-1.00, min(1.50, float(rear_up)))
+    return float(linear_x), float(angular_z), front_up, rear_up, mode
 
 
 def quat_to_rpy(qx: float, qy: float, qz: float, qw: float):
@@ -358,11 +448,13 @@ class NavStateMachine:
 
         self.avoid_hold_ticks = 0
         self.avoid_turn_dir = 1.0
-        self.recovery_phase = None   # None, "REVERSE", "PIVOT"
+        self.recovery_phase = None   # None, "FLIPPER_PUSH", "REVERSE", "PIVOT", "TIP_ROCK"
         self.recovery_ticks = 0
         self.recovery_turn_dir = 1.0
         self.recovery_cooldown = 0
         self.stuck_count = 0
+        self.tip_recovery_ticks = 0
+        self.tip_count = 0
 
         self._forward_ticks = 0
         self._scan_history = deque(maxlen=max(4, stall_cycles + 2))
@@ -374,6 +466,7 @@ class NavStateMachine:
             self.recovery_phase = None
             self.recovery_ticks = 0
             self.avoid_hold_ticks = 0
+            self.tip_recovery_ticks = 0
             self._forward_ticks = 0
             self._scan_history.clear()
             self._odom_history.clear()
@@ -422,12 +515,15 @@ class NavStateMachine:
         scan_signature=None,
         odom_xy=None,
         slip_flag: bool = False,
+        roll_rad: float = 0.0,
+        pitch_rad: float = 0.0,
         image_width: float = 640.0,
     ):
-        """Run one navigation cycle.
+        """Run one navigation cycle with closed-loop roll/pitch/stall flipper recovery.
 
         Returns dict:
-          state, linear_x, angular_z, flipper_front_up, flipper_rear_up, target_note
+          state, linear_x, angular_z, flipper_front_up, flipper_rear_up,
+          target_note, stabilization_mode
         """
         if not self.enabled:
             self.state = "MANUAL"
@@ -438,6 +534,7 @@ class NavStateMachine:
                 "flipper_front_up": 0.0,
                 "flipper_rear_up": 0.0,
                 "target_note": self.target_note,
+                "stabilization_mode": "manual",
             }
 
         if not has_sensors:
@@ -446,13 +543,18 @@ class NavStateMachine:
                 "state": self.state,
                 "linear_x": 0.0,
                 "angular_z": 0.0,
-                "flipper_front_up": 0.12,
-                "flipper_rear_up": 0.08,
+                "flipper_front_up": 0.0,
+                "flipper_rear_up": 0.0,
                 "target_note": "waiting_sensors",
+                "stabilization_mode": "waiting",
             }
 
         if self.recovery_cooldown > 0:
             self.recovery_cooldown -= 1
+
+        roll_deg = abs(math.degrees(roll_rad))
+        pitch_deg = math.degrees(pitch_rad)
+        abs_pitch_deg = abs(pitch_deg)
 
         # Ignore overhead red Negotiate bars (bounding box center in upper 48% of 480px frame)
         red_near = [
@@ -480,52 +582,112 @@ class NavStateMachine:
 
         eff_front = min(front_min, cloud_front_min)
 
-        # Active stall/slip recovery sequence takes precedence until complete
+        def _finalize(state, vx, wz, f_up, r_up, stab_override=None, apply_att=True):
+            stab = stab_override
+            if apply_att:
+                vx, wz, f_up, r_up, att_mode = compute_attitude_stabilization(
+                    roll_rad, pitch_rad, vx, wz, f_up, r_up
+                )
+                if att_mode is not None:
+                    stab = att_mode
+            self.state = state
+            return {
+                "state": state,
+                "linear_x": float(vx),
+                "angular_z": float(wz),
+                "flipper_front_up": float(f_up),
+                "flipper_rear_up": float(r_up),
+                "target_note": self.target_note,
+                "stabilization_mode": stab or "nominal",
+            }
+
+        # Highest priority: severe roll or extreme pitch -> active flipper push-off / self-righting.
+        # Stops forward drive immediately and rocks flippers down-to-retract to lever off the ground.
+        if roll_deg >= ROLL_CRITICAL_DEG or abs_pitch_deg >= PITCH_CRITICAL_DEG:
+            if self.tip_recovery_ticks == 0:
+                self.tip_count += 1
+            self.tip_recovery_ticks += 1
+            self._reset_stall_window()
+            # 12-tick rock cycle: push strongly down for 6 ticks, then retract slightly to reset grip
+            phase = self.tip_recovery_ticks % 12
+            if roll_deg >= ROLL_CRITICAL_DEG:
+                if phase < 6:
+                    f_cmd = FLIPPER_PUSH_DOWN - 0.12 if (self.tip_count % 2 == 1) else -0.50
+                    r_cmd = -0.50 if (self.tip_count % 2 == 1) else FLIPPER_PUSH_DOWN - 0.12
+                    vx = -0.25
+                    wz = 0.0
+                else:
+                    f_cmd = FLIPPER_RECOVERY_RETRACT
+                    r_cmd = FLIPPER_RECOVERY_RETRACT
+                    vx = 0.0
+                    # Gentle roll-relief nudge alternating direction if stuck on side
+                    sign = 1.0 if roll_rad < 0.0 else -1.0
+                    wz = sign * 0.45 * (1.0 if (self.tip_recovery_ticks // 12) % 2 == 0 else -1.0)
+                return _finalize("TIP_RECOVERY_FLIPPERS", vx, wz, f_cmd, r_cmd, "TIP_ROCK_PUSH", apply_att=False)
+            else:
+                # Extreme pitch: push the dipping end down strongly and gently back out
+                if pitch_deg > 0.0:  # nose dipping DOWN -> front pushes down hard
+                    f_cmd = max(-0.90, FLIPPER_PUSH_DOWN - 0.16)
+                    r_cmd = FLIPPER_RECOVERY_RETRACT if phase < 6 else 0.05
+                    vx = -0.28
+                else:  # nose tilted UP (wheelie / backward tip) -> rear pushes down hard
+                    f_cmd = FLIPPER_TOUCH_DOWN if phase < 6 else 0.0
+                    r_cmd = max(-0.90, FLIPPER_PUSH_DOWN - 0.16)
+                    vx = 0.18
+                return _finalize("TIP_RECOVERY_FLIPPERS", vx, 0.0, f_cmd, r_cmd, "PITCH_RECOVERY_PUSH", apply_att=False)
+        else:
+            self.tip_recovery_ticks = 0
+
+        # Active stall/slip/high-centering recovery sequence takes precedence until complete
+        if self.recovery_phase == "FLIPPER_PUSH":
+            self.recovery_ticks -= 1
+            # Alternate firm down-push & slight retract to free a high-centered belly or K-Rail snag
+            push_deep = (self.recovery_ticks % 4) >= 2
+            f_cmd = FLIPPER_PUSH_DOWN if push_deep else FLIPPER_BRACE_DOWN
+            r_cmd = FLIPPER_BRACE_DOWN if push_deep else FLIPPER_PUSH_DOWN
+            if self.recovery_ticks <= 0:
+                self.recovery_phase = "REVERSE"
+                self.recovery_ticks = 7
+            return _finalize("STALL_RECOVERY_FLIPPER_PUSH", RAW_REVERSE_SPEED * 0.65, 0.0, f_cmd, r_cmd, "HIGH_CENTER_PUSH")
+
         if self.recovery_phase == "REVERSE":
             self.recovery_ticks -= 1
-            self.state = "STALL_RECOVERY_BACK"
             if self.recovery_ticks <= 0:
                 self.recovery_phase = "PIVOT"
-                self.recovery_ticks = 9
-            return {
-                "state": self.state,
-                "linear_x": RAW_REVERSE_SPEED,
-                "angular_z": 0.0,
-                "flipper_front_up": min(0.45, 0.28 + 0.05 * self.stuck_count),
-                "flipper_rear_up": 0.16,
-                "target_note": self.target_note,
-            }
+                self.recovery_ticks = 8
+            return _finalize("STALL_RECOVERY_BACK", RAW_REVERSE_SPEED, 0.0, FLIPPER_BRACE_DOWN, FLIPPER_BRACE_DOWN, "STALL_BACK_BRACE")
 
         if self.recovery_phase == "PIVOT":
             self.recovery_ticks -= 1
-            self.state = "STALL_RECOVERY_TURN"
             if self.recovery_ticks <= 0:
                 self.recovery_phase = None
                 self.recovery_cooldown = 15
                 self._reset_stall_window()
-            return {
-                "state": self.state,
-                "linear_x": 0.0,
-                "angular_z": self.recovery_turn_dir * RAW_TURN_RECOVERY,
-                "flipper_front_up": 0.24,
-                "flipper_rear_up": 0.12,
-                "target_note": self.target_note,
-            }
+            return _finalize(
+                "STALL_RECOVERY_TURN", 0.0, self.recovery_turn_dir * RAW_TURN_RECOVERY,
+                FLIPPER_TOUCH_DOWN, FLIPPER_TOUCH_DOWN, "STALL_PIVOT_BRACE"
+            )
+
+        # Moderate lateral roll: immediately brake and deploy wide outrigger flippers
+        if roll_deg >= ROLL_BRACE_DEG:
+            self._reset_stall_window()
+            gentle_v = 0.14 if eff_front > 0.35 else -0.14
+            # Very gentle turn damping; do NOT snap-turn while rolled!
+            gentle_w = max(-0.45, min(0.45, 0.25 * (left_avg - right_avg)))
+            return _finalize("ANTI_TIP_BRACE", gentle_v, gentle_w, FLIPPER_BRACE_DOWN, FLIPPER_BRACE_DOWN)
 
         # Check active wall-avoidance hold timer to avoid left/right oscillation
         if self.avoid_hold_ticks > 0:
             self.avoid_hold_ticks -= 1
             if eff_front < 0.45 or self.avoid_hold_ticks > 0:
-                self.state = "AVOID_WALL"
                 self._reset_stall_window()
-                return {
-                    "state": self.state,
-                    "linear_x": -0.15 if eff_front < 0.30 else 0.0,
-                    "angular_z": self.avoid_turn_dir * RAW_TURN_AVOID,
-                    "flipper_front_up": 0.30,
-                    "flipper_rear_up": 0.15,
-                    "target_note": self.target_note,
-                }
+                return _finalize(
+                    "AVOID_WALL",
+                    -0.15 if eff_front < 0.30 else 0.0,
+                    self.avoid_turn_dir * RAW_TURN_AVOID,
+                    FLIPPER_TOUCH_DOWN,
+                    FLIPPER_TOUCH_DOWN,
+                )
 
         # Main navigation state machine
         stalled = slip_flag and self._forward_ticks >= 4
@@ -537,49 +699,34 @@ class NavStateMachine:
             # Pick wider corridor initially, alternating direction on repeated stalls
             base_dir = 1.0 if left_avg >= right_avg else -1.0
             self.recovery_turn_dir = base_dir if (self.stuck_count % 2 == 1) else -base_dir
-            self.recovery_phase = "REVERSE"
-            self.recovery_ticks = 8
+            self.recovery_phase = "FLIPPER_PUSH"
+            self.recovery_ticks = 6
             self._reset_stall_window()
-            self.state = "STALL_RECOVERY_BACK"
-            return {
-                "state": self.state,
-                "linear_x": RAW_REVERSE_SPEED,
-                "angular_z": 0.0,
-                "flipper_front_up": min(0.45, 0.28 + 0.05 * self.stuck_count),
-                "flipper_rear_up": 0.16,
-                "target_note": self.target_note,
-            }
+            return _finalize(
+                "STALL_RECOVERY_FLIPPER_PUSH",
+                RAW_REVERSE_SPEED * 0.65,
+                0.0,
+                FLIPPER_PUSH_DOWN,
+                FLIPPER_BRACE_DOWN,
+                "HIGH_CENTER_PUSH",
+            )
 
         overhead_close = overhead_bar_m is not None and overhead_bar_m < 0.65
 
         if pos_x > 2.25 and green_seen and min(d["distance_m"] for d in green_seen) < 0.75:
-            self.state = "GOAL_GREEN_SCAN"
             self._reset_stall_window()
-            return {
-                "state": self.state,
-                "linear_x": 0.0,
-                "angular_z": RAW_TURN_GOAL_SCAN,
-                "flipper_front_up": 0.0,
-                "flipper_rear_up": 0.0,
-                "target_note": self.target_note,
-            }
+            return _finalize("GOAL_GREEN_SCAN", 0.0, RAW_TURN_GOAL_SCAN, 0.0, 0.0)
 
         if cloud_front_min < 0.32 or front_min < 0.26:
-            self.state = "AVOID_WALL"
             self.avoid_turn_dir = 1.0 if left_avg >= right_avg else -1.0
             self.avoid_hold_ticks = 6
             self._reset_stall_window()
-            return {
-                "state": self.state,
-                "linear_x": -0.15,
-                "angular_z": self.avoid_turn_dir * RAW_TURN_AVOID,
-                "flipper_front_up": 0.30,
-                "flipper_rear_up": 0.15,
-                "target_note": self.target_note,
-            }
+            return _finalize(
+                "AVOID_WALL", -0.15, self.avoid_turn_dir * RAW_TURN_AVOID,
+                FLIPPER_TOUCH_DOWN, FLIPPER_TOUCH_DOWN
+            )
 
         if red_near and not overhead_close and eff_front < 0.58:
-            self.state = "AVOID_PINCH_POINT"
             closest = min(red_near, key=lambda d: d["distance_m"])
             bx, _, bw, _ = closest["bbox_px"]
             cx = bx + 0.5 * bw
@@ -588,46 +735,23 @@ class NavStateMachine:
                 turn_dir = -1.0 if cx < 0.5 * image_width else 1.0
             else:
                 turn_dir = 1.0 if left_avg >= right_avg else -1.0
-            return {
-                "state": self.state,
-                "linear_x": 0.30,
-                "angular_z": turn_dir * RAW_TURN_PINCH,
-                "flipper_front_up": 0.14,
-                "flipper_rear_up": 0.10,
-                "target_note": self.target_note,
-            }
+            return _finalize(
+                "AVOID_PINCH_POINT", 0.30, turn_dir * RAW_TURN_PINCH,
+                FLIPPER_TOUCH_DOWN, FLIPPER_TOUCH_DOWN
+            )
 
         if nearest_krail_m is not None and nearest_krail_m < 0.55:
-            self.state = "CROSS_KRAIL_10CM"
-            turn_bias = max(-0.5, min(0.5, 0.6 * (left_avg - right_avg)))
-            return {
-                "state": self.state,
-                "linear_x": RAW_DRIVE_SPEED,
-                "angular_z": turn_bias,
-                "flipper_front_up": 0.48,
-                "flipper_rear_up": 0.18,
-                "target_note": self.target_note,
-            }
+            # Lift front flippers slightly to catch the K-Rail wedge while bracing rear slightly down
+            # so longitudinal support polygon stays wide during entry.
+            turn_bias = max(-0.35, min(0.35, 0.45 * (left_avg - right_avg)))
+            return _finalize("CROSS_KRAIL_10CM", RAW_DRIVE_SPEED * 0.90, turn_bias, 0.42, FLIPPER_TOUCH_DOWN)
 
-        if abs(slope_deg) > 6.0:
-            self.state = "CLIMB_15DEG_RAMP"
-            turn_bias = max(-0.5, min(0.5, 0.6 * (left_avg - right_avg)))
-            return {
-                "state": self.state,
-                "linear_x": RAW_DRIVE_SPEED,
-                "angular_z": turn_bias,
-                "flipper_front_up": 0.24,
-                "flipper_rear_up": 0.18,
-                "target_note": self.target_note,
-            }
+        if abs(slope_deg) > 6.0 or abs_pitch_deg >= PITCH_SUPPORT_DEG:
+            # Keep turning gentle on slopes so the rover does not roll sideways on a ramp crest!
+            turn_bias = max(-0.35, min(0.35, 0.45 * (left_avg - right_avg)))
+            f_nom = 0.22 if slope_deg > 6.0 and abs_pitch_deg < PITCH_SUPPORT_DEG else 0.0
+            r_nom = FLIPPER_TOUCH_DOWN
+            return _finalize("CLIMB_15DEG_RAMP", RAW_DRIVE_SPEED * 0.92, turn_bias, f_nom, r_nom)
 
-        self.state = "EXPLORE_SLAM"
-        turn_bias = max(-1.2, min(1.2, 1.0 * (left_avg - right_avg)))
-        return {
-            "state": self.state,
-            "linear_x": RAW_DRIVE_SPEED,
-            "angular_z": turn_bias,
-            "flipper_front_up": 0.12,
-            "flipper_rear_up": 0.08,
-            "target_note": self.target_note,
-        }
+        turn_bias = max(-0.90, min(0.90, 0.75 * (left_avg - right_avg)))
+        return _finalize("EXPLORE_SLAM", RAW_DRIVE_SPEED, turn_bias, 0.0, 0.0)

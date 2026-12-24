@@ -5,7 +5,7 @@
 At 40% PWM (4.8 V effective on 12 V supply):
   - Motor speed ~ 0.40 * 500 RPM = 200 RPM (20.94 rad/s)
   - Max track linear velocity capped at 40% of 0.722 m/s = 0.289 m/s
-  - Max yaw rate capped at 40% = 1.60 rad/s
+  - Max yaw rate capped at 40% of 3.00 rad/s = 1.20 rad/s
   - Flipper slew rate capped at 40% of 3.0 rad/s = 1.20 rad/s
 
 Subscribes:
@@ -47,13 +47,15 @@ class PwmLimiterNode(Node):
         self.pwm_duty = max(0.10, min(1.00, float(self.get_parameter("pwm_duty").value)))
 
         self.max_v = 0.722 * self.pwm_duty
-        self.max_w = 4.00 * self.pwm_duty
+        self.max_w = 3.00 * self.pwm_duty
         self.max_flipper_rate = 3.00 * self.pwm_duty
 
         self.cur_front = 0.0
         self.cur_rear = 0.0
         self.tgt_front = 0.0
         self.tgt_rear = 0.0
+        self.front_dirty = False
+        self.rear_dirty = False
         self.last_t = time.monotonic()
 
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
@@ -80,10 +82,12 @@ class PwmLimiterNode(Node):
     def on_front_raw(self, msg: Float64):
         # User convention: + = tips UP -> Rev_CrossShaft_Front = -cmd within [-1.570, +1.047]
         self.tgt_front = clamp_front_flipper_joint(msg.data)
+        self.front_dirty = True
 
     def on_rear_raw(self, msg: Float64):
         # User convention: + = tips UP -> Rev_CrossShaft_Rear = +cmd within [-1.047, +1.570]
         self.tgt_rear = clamp_rear_flipper_joint(msg.data)
+        self.rear_dirty = True
 
     def step(self):
         now = time.monotonic()
@@ -91,12 +95,14 @@ class PwmLimiterNode(Node):
         self.last_t = now
         slew = self.max_flipper_rate * dt
 
-        if abs(self.tgt_front - self.cur_front) > 1e-4:
+        if self.front_dirty or abs(self.tgt_front - self.cur_front) > 1e-4:
             self.cur_front += max(-slew, min(slew, self.tgt_front - self.cur_front))
             self.front_pub.publish(Float64(data=self.cur_front))
-        if abs(self.tgt_rear - self.cur_rear) > 1e-4:
+            self.front_dirty = False
+        if self.rear_dirty or abs(self.tgt_rear - self.cur_rear) > 1e-4:
             self.cur_rear += max(-slew, min(slew, self.tgt_rear - self.cur_rear))
             self.rear_pub.publish(Float64(data=self.cur_rear))
+            self.rear_dirty = False
 
     def pub_status(self):
         s = String()

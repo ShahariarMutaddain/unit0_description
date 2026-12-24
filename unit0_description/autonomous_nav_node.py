@@ -25,7 +25,7 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan, PointCloud2
-from std_msgs.msg import Bool, Float64, String
+from std_msgs.msg import Bool, Empty, Float64, String
 
 try:
     from .nav_utils import (
@@ -54,6 +54,8 @@ class AutonomousNavNode(Node):
 
         self.odom_x = 0.0
         self.odom_y = 0.0
+        self.odom_roll = 0.0
+        self.odom_pitch = 0.0
         self.odom_yaw = 0.0
         self.has_odom = False
 
@@ -82,6 +84,7 @@ class AutonomousNavNode(Node):
         self.detections = []
         self.last_flip_f = -99.0
         self.last_flip_r = -99.0
+        self.flip_heartbeat_ticks = 0
         self.last_logged_state = ""
 
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel_raw", 10)
@@ -90,6 +93,7 @@ class AutonomousNavNode(Node):
         self.status_pub = self.create_publisher(String, "/auto/status", 10)
 
         self.create_subscription(Bool, "/unit0/auto_enable", self.on_enable, 10)
+        self.create_subscription(Empty, "/unit0/reset", self.on_reset, 10)
         self.create_subscription(Odometry, "/odom", self.on_odom, 10)
         self.create_subscription(LaserScan, "/lidar", self.on_scan, 10)
         self.create_subscription(LaserScan, "/lidar/scan", self.on_scan, 10)
@@ -122,16 +126,26 @@ class AutonomousNavNode(Node):
     def on_enable(self, msg: Bool):
         self.enabled = bool(msg.data)
         self.sm.set_enabled(self.enabled)
+        # Force a fresh flipper publish when re-enabling autonomy after manual control.
+        self.last_flip_f = -99.0
+        self.last_flip_r = -99.0
         self.get_logger().info(f"Autonomous mode -> {'ENABLED' if self.enabled else 'MANUAL/PAUSED'}")
         if not self.enabled:
             self.cmd_pub.publish(Twist())
+
+    def on_reset(self, _msg: Empty):
+        self.last_flip_f = -99.0
+        self.last_flip_r = -99.0
+        if not self.enabled:
+            self.front_pub.publish(Float64(data=0.0))
+            self.rear_pub.publish(Float64(data=0.0))
 
     def on_odom(self, msg: Odometry):
         self.has_odom = True
         self.odom_x = float(msg.pose.pose.position.x)
         self.odom_y = float(msg.pose.pose.position.y)
         q = msg.pose.pose.orientation
-        _, _, self.odom_yaw = quat_to_rpy(q.x, q.y, q.z, q.w)
+        self.odom_roll, self.odom_pitch, self.odom_yaw = quat_to_rpy(q.x, q.y, q.z, q.w)
 
     def on_slam(self, msg: String):
         try:
@@ -182,10 +196,14 @@ class AutonomousNavNode(Node):
             self.detections = []
 
     def send_flippers(self, front_up: float, rear_up: float):
-        if abs(front_up - self.last_flip_f) > 0.03:
+        self.flip_heartbeat_ticks += 1
+        force = self.flip_heartbeat_ticks >= 15  # ~1.5 s heartbeat prevents missed startup bridge frames
+        if force:
+            self.flip_heartbeat_ticks = 0
+        if force or abs(front_up - self.last_flip_f) > 0.03:
             self.front_pub.publish(Float64(data=front_up))
             self.last_flip_f = front_up
-        if abs(rear_up - self.last_flip_r) > 0.03:
+        if force or abs(rear_up - self.last_flip_r) > 0.03:
             self.rear_pub.publish(Float64(data=rear_up))
             self.last_flip_r = rear_up
 
@@ -231,26 +249,38 @@ class AutonomousNavNode(Node):
             scan_signature=sig,
             odom_xy=(self.odom_x, self.odom_y) if self.has_odom else None,
             slip_flag=self.slip_flag,
+            roll_rad=self.odom_roll,
+            pitch_rad=self.odom_pitch,
         )
+
+        roll_deg = math.degrees(self.odom_roll)
+        pitch_deg = math.degrees(self.odom_pitch)
 
         if not self.enabled:
             self.status_pub.publish(String(data=json.dumps({
                 "enabled": False,
                 "state": decision["state"],
                 "target": decision["target_note"],
+                "roll_deg": round(roll_deg, 1),
+                "pitch_deg": round(pitch_deg, 1),
+                "stabilization_mode": decision.get("stabilization_mode", "manual"),
             })))
             return
 
         tw = Twist()
         tw.linear.x = float(decision["linear_x"])
         tw.angular.z = float(decision["angular_z"])
-        self.send_flippers(float(decision["flipper_front_up"]), float(decision["flipper_rear_up"]))
+        f_cmd = float(decision["flipper_front_up"])
+        r_cmd = float(decision["flipper_rear_up"])
+        self.send_flippers(f_cmd, r_cmd)
 
         eff_front = min(self.front_min, cloud_front)
         if decision["state"] != self.last_logged_state:
             self.get_logger().info(
                 f"[AUTO] {decision['state']} | x={pos_x:+.2f}m front={eff_front:.2f}m "
-                f"slope={slope:+.1f}d slip={self.slip_flag} target={decision['target_note']}"
+                f"r={roll_deg:+.1f}d p={pitch_deg:+.1f}d flip=({f_cmd:+.2f},{r_cmd:+.2f}) "
+                f"slope={slope:+.1f}d slip={self.slip_flag} stab={decision.get('stabilization_mode')} "
+                f"target={decision['target_note']}"
             )
             self.last_logged_state = decision["state"]
 
@@ -259,11 +289,16 @@ class AutonomousNavNode(Node):
             "enabled": True,
             "state": decision["state"],
             "target": decision["target_note"],
+            "stabilization_mode": decision.get("stabilization_mode", "nominal"),
             "pos_x": round(pos_x, 2),
             "front_m": round(eff_front, 2),
             "left_m": round(left_avg, 2),
             "right_m": round(right_avg, 2),
             "slope_deg": round(slope, 1),
+            "roll_deg": round(roll_deg, 1),
+            "pitch_deg": round(pitch_deg, 1),
+            "flipper_front_up": round(f_cmd, 2),
+            "flipper_rear_up": round(r_cmd, 2),
             "slip_detected": bool(self.slip_flag),
         })))
 
