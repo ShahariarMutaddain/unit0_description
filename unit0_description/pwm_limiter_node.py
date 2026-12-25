@@ -14,10 +14,12 @@ Subscribes:
   /flipper_rear/cmd_raw   (std_msgs/Float64)
 
 Publishes:
-  /cmd_vel                (geometry_msgs/Twist)
-  /flipper_front/cmd_pos  (std_msgs/Float64)
-  /flipper_rear/cmd_pos   (std_msgs/Float64)
-  /motor/pwm_status       (std_msgs/String)
+  /cmd_vel                      (geometry_msgs/Twist)
+  /flipper_wheels_left/cmd_vel  (std_msgs/Float64)   linear-speed-matched left flipper wheel rad/s
+  /flipper_wheels_right/cmd_vel (std_msgs/Float64)   linear-speed-matched right flipper wheel rad/s
+  /flipper_front/cmd_pos        (std_msgs/Float64)
+  /flipper_rear/cmd_pos         (std_msgs/Float64)
+  /motor/pwm_status             (std_msgs/String)
 """
 
 import time
@@ -31,12 +33,14 @@ try:
         clamp_drive_command,
         clamp_front_flipper_joint,
         clamp_rear_flipper_joint,
+        compute_flipper_wheel_velocities,
     )
 except ImportError:
     from nav_utils import (
         clamp_drive_command,
         clamp_front_flipper_joint,
         clamp_rear_flipper_joint,
+        compute_flipper_wheel_velocities,
     )
 
 
@@ -59,6 +63,8 @@ class PwmLimiterNode(Node):
         self.last_t = time.monotonic()
 
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.flip_wl_pub = self.create_publisher(Float64, "/flipper_wheels_left/cmd_vel", 10)
+        self.flip_wr_pub = self.create_publisher(Float64, "/flipper_wheels_right/cmd_vel", 10)
         self.front_pub = self.create_publisher(Float64, "/flipper_front/cmd_pos", 10)
         self.rear_pub = self.create_publisher(Float64, "/flipper_rear/cmd_pos", 10)
         self.status_pub = self.create_publisher(String, "/motor/pwm_status", 10)
@@ -76,8 +82,12 @@ class PwmLimiterNode(Node):
 
     def on_cmd_raw(self, msg: Twist):
         out = Twist()
-        out.linear.x, out.angular.z = clamp_drive_command(msg.linear.x, msg.angular.z, self.pwm_duty)
+        vx, wz = clamp_drive_command(msg.linear.x, msg.angular.z, self.pwm_duty)
+        out.linear.x, out.angular.z = vx, wz
         self.cmd_pub.publish(out)
+        w_l, w_r = compute_flipper_wheel_velocities(vx, wz)
+        self.flip_wl_pub.publish(Float64(data=w_l))
+        self.flip_wr_pub.publish(Float64(data=w_r))
 
     def on_front_raw(self, msg: Float64):
         # User convention: + = tips UP -> Rev_CrossShaft_Front = -cmd within [-1.570, +1.047]

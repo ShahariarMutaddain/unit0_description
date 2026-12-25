@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """
-Autonomous Navigation & Hazard Handling Node for unit_0 in RMRC 2026C Arena.
+Autonomous Full-Round Navigation & Hazard Handling Node for unit_0 in RMRC 2026C Arena.
 
 Fuses:
-  - /lidar, /lidar/scan (LaserScan)       : obstacle clearance & corridor scoring
-  - /lidar/points       (PointCloud2)     : vertical-wall filtered 3D clearances
+  - /lidar, /lidar/scan (LaserScan)       : fallback obstacle clearance & stall signature
+  - /lidar/points       (PointCloud2)     : gravity-leveled, vertical-wall filtered 3D clearances
   - /terrain/status     (String JSON)     : slope deg, K-Rail steps, overhead bar
-  - /slam/status        (String JSON)     : scan-matched pose & wheel-slip flag
+  - /slam/status        (String JSON)     : scan-matched (x, y, yaw) pose & wheel-slip flag
   - /vision/detections  (String JSON)     : RED_OBSTACLE, GREEN_TARGET, BLUE_TARGET, WOOD_KRAIL
-  - /odom               (Odometry)        : fallback progression pose
+  - /odom               (Odometry)        : attitude (roll/pitch) & fallback progression pose
+
+Mission phases:
+  LANE_A_OUTBOUND -> TURNAROUND_TO_LANE_B -> LANE_B_RETURN -> RETURN_TO_START -> ROUND_COMPLETE
 
 Publishes (throttled via pwm_limiter_node.py to 40% PWM):
   - /cmd_vel_raw           (Twist)
@@ -19,6 +22,7 @@ Publishes (throttled via pwm_limiter_node.py to 40% PWM):
 
 import json
 import math
+import time
 import numpy as np
 import rclpy
 from rclpy.node import Node
@@ -33,6 +37,7 @@ try:
         NavStateMachine,
         compute_cloud_sectors,
         filter_vertical_wall_points,
+        level_point_cloud,
         quat_to_rpy,
     )
 except ImportError:
@@ -41,6 +46,7 @@ except ImportError:
         NavStateMachine,
         compute_cloud_sectors,
         filter_vertical_wall_points,
+        level_point_cloud,
         quat_to_rpy,
     )
 
@@ -50,7 +56,7 @@ class AutonomousNavNode(Node):
         super().__init__("unit0_autonomous_nav")
         self.declare_parameter("auto_start", True)
         self.enabled = bool(self.get_parameter("auto_start").value)
-        self.sm = NavStateMachine(enabled=self.enabled, stall_cycles=18)
+        self.sm = NavStateMachine(enabled=self.enabled, stall_cycles=28)
 
         self.odom_x = 0.0
         self.odom_y = 0.0
@@ -61,6 +67,7 @@ class AutonomousNavNode(Node):
 
         self.slam_x = None
         self.slam_y = None
+        self.slam_yaw = None
         self.slip_flag = False
 
         self.has_scan = False
@@ -86,6 +93,8 @@ class AutonomousNavNode(Node):
         self.last_flip_r = -99.0
         self.flip_heartbeat_ticks = 0
         self.last_logged_state = ""
+        self.last_logged_phase = ""
+        self.last_step_t = time.monotonic()
 
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel_raw", 10)
         self.front_pub = self.create_publisher(Float64, "/flipper_front/cmd_raw", 10)
@@ -119,16 +128,18 @@ class AutonomousNavNode(Node):
         zs = buf[:, offs["z"]:offs["z"] + 4].view(np.float32).ravel()
         pts = np.column_stack((xs, ys, zs))
         pts = pts[np.isfinite(pts).all(axis=1)]
-        wall_pts = filter_vertical_wall_points(pts, lidar_height_m=LIDAR_HEIGHT_ABOVE_GROUND_M)
+        # Gravity-align before wall filtering so descending ramps do not alias floor into walls
+        pts_level = level_point_cloud(pts, self.odom_roll, self.odom_pitch)
+        wall_pts = filter_vertical_wall_points(pts_level, lidar_height_m=LIDAR_HEIGHT_ABOVE_GROUND_M)
         self.cloud_sectors = compute_cloud_sectors(wall_pts)
         self.has_cloud = True
 
     def on_enable(self, msg: Bool):
         self.enabled = bool(msg.data)
         self.sm.set_enabled(self.enabled)
-        # Force a fresh flipper publish when re-enabling autonomy after manual control.
         self.last_flip_f = -99.0
         self.last_flip_r = -99.0
+        self.last_step_t = time.monotonic()
         self.get_logger().info(f"Autonomous mode -> {'ENABLED' if self.enabled else 'MANUAL/PAUSED'}")
         if not self.enabled:
             self.cmd_pub.publish(Twist())
@@ -139,6 +150,10 @@ class AutonomousNavNode(Node):
         if not self.enabled:
             self.front_pub.publish(Float64(data=0.0))
             self.rear_pub.publish(Float64(data=0.0))
+        elif self.sm.round_complete:
+            # Explicit reset after round completion arms a fresh round.
+            self.sm.reset_round()
+            self.get_logger().info("[AUTO] Round state reset to LANE_A_OUTBOUND")
 
     def on_odom(self, msg: Odometry):
         self.has_odom = True
@@ -154,6 +169,8 @@ class AutonomousNavNode(Node):
                 self.slam_x = float(data["pose_x"])
             if "pose_y" in data:
                 self.slam_y = float(data["pose_y"])
+            if "pose_yaw_deg" in data:
+                self.slam_yaw = math.radians(float(data["pose_yaw_deg"]))
             self.slip_flag = bool(data.get("slip_detected", False))
         except Exception:
             pass
@@ -197,7 +214,7 @@ class AutonomousNavNode(Node):
 
     def send_flippers(self, front_up: float, rear_up: float):
         self.flip_heartbeat_ticks += 1
-        force = self.flip_heartbeat_ticks >= 15  # ~1.5 s heartbeat prevents missed startup bridge frames
+        force = self.flip_heartbeat_ticks >= 15
         if force:
             self.flip_heartbeat_ticks = 0
         if force or abs(front_up - self.last_flip_f) > 0.03:
@@ -208,23 +225,35 @@ class AutonomousNavNode(Node):
             self.last_flip_r = rear_up
 
     def step(self):
-        # Fuse 2D LaserScan sectors with vertical-wall-filtered 3D cloud sectors
-        # so the rover sees the 20 cm center divider & red pinch points laterally.
+        now = time.monotonic()
+        dt = max(0.02, min(0.25, now - self.last_step_t))
+        self.last_step_t = now
+
+        roll_deg = math.degrees(self.odom_roll)
+        pitch_deg = math.degrees(self.odom_pitch)
+        tilted = abs(roll_deg) >= 10.0 or abs(pitch_deg) >= 10.0
+
+        # Fuse 2D LaserScan sectors with gravity-leveled, vertical-wall-filtered 3D cloud sectors.
+        # While pitched/rolled on ramps or crests, ignore un-leveled 2D LaserScan front hits so the
+        # flat bay floor does not trigger false reverse AVOID_WALL oscillation.
         if self.has_cloud:
-            left_avg = min(self.left_avg, self.cloud_sectors["left_avg"])
-            right_avg = min(self.right_avg, self.cloud_sectors["right_avg"])
+            left_avg = self.cloud_sectors["left_avg"] if tilted else min(self.left_avg, self.cloud_sectors["left_avg"])
+            right_avg = self.cloud_sectors["right_avg"] if tilted else min(self.right_avg, self.cloud_sectors["right_avg"])
             cloud_front = self.cloud_sectors["front_min"]
+            front_min = cloud_front if tilted else self.front_min
         else:
             left_avg = self.left_avg
             right_avg = self.right_avg
             cloud_front = 4.0
+            front_min = self.front_min
 
         pos_x = self.slam_x if self.slam_x is not None else self.odom_x
+        pos_y = self.slam_y if self.slam_y is not None else self.odom_y
+        yaw_rad = self.slam_yaw if self.slam_yaw is not None else self.odom_yaw
         slope = float(self.terrain.get("slope_deg") or 0.0)
         krail = self.terrain.get("nearest_krail_m")
         overhead = self.terrain.get("overhead_bar_m")
 
-        # Keep stall signature fresh even if only 3D cloud is active
         sig = self.scan_signature
         if sig is None and self.has_cloud:
             sig = (
@@ -238,7 +267,9 @@ class AutonomousNavNode(Node):
         decision = self.sm.step(
             has_sensors=self.has_odom and (self.has_scan or self.has_cloud),
             pos_x=pos_x,
-            front_min=self.front_min,
+            pos_y=pos_y,
+            yaw_rad=yaw_rad,
+            front_min=front_min,
             cloud_front_min=cloud_front,
             left_avg=left_avg,
             right_avg=right_avg,
@@ -251,15 +282,16 @@ class AutonomousNavNode(Node):
             slip_flag=self.slip_flag,
             roll_rad=self.odom_roll,
             pitch_rad=self.odom_pitch,
+            dt=dt,
         )
-
-        roll_deg = math.degrees(self.odom_roll)
-        pitch_deg = math.degrees(self.odom_pitch)
 
         if not self.enabled:
             self.status_pub.publish(String(data=json.dumps({
                 "enabled": False,
                 "state": decision["state"],
+                "phase": decision.get("phase", "LANE_A_OUTBOUND"),
+                "round_complete": bool(decision.get("round_complete", False)),
+                "elapsed_s": float(decision.get("elapsed_s", 0.0)),
                 "target": decision["target_note"],
                 "roll_deg": round(roll_deg, 1),
                 "pitch_deg": round(pitch_deg, 1),
@@ -274,23 +306,31 @@ class AutonomousNavNode(Node):
         r_cmd = float(decision["flipper_rear_up"])
         self.send_flippers(f_cmd, r_cmd)
 
-        eff_front = min(self.front_min, cloud_front)
-        if decision["state"] != self.last_logged_state:
+        eff_front = min(front_min, cloud_front)
+        phase = decision.get("phase", "LANE_A_OUTBOUND")
+        if decision["state"] != self.last_logged_state or phase != self.last_logged_phase:
             self.get_logger().info(
-                f"[AUTO] {decision['state']} | x={pos_x:+.2f}m front={eff_front:.2f}m "
-                f"r={roll_deg:+.1f}d p={pitch_deg:+.1f}d flip=({f_cmd:+.2f},{r_cmd:+.2f}) "
-                f"slope={slope:+.1f}d slip={self.slip_flag} stab={decision.get('stabilization_mode')} "
+                f"[AUTO] {phase} | {decision['state']} | ({pos_x:+.2f},{pos_y:+.2f}m yaw={math.degrees(yaw_rad):+.0f}d) "
+                f"front={eff_front:.2f}m r={roll_deg:+.1f}d p={pitch_deg:+.1f}d "
+                f"flip=({f_cmd:+.2f},{r_cmd:+.2f}) slope={slope:+.1f}d slip={self.slip_flag} "
+                f"stab={decision.get('stabilization_mode')} t={decision.get('elapsed_s', 0.0):.1f}s "
                 f"target={decision['target_note']}"
             )
             self.last_logged_state = decision["state"]
+            self.last_logged_phase = phase
 
         self.cmd_pub.publish(tw)
         self.status_pub.publish(String(data=json.dumps({
             "enabled": True,
             "state": decision["state"],
+            "phase": phase,
+            "round_complete": bool(decision.get("round_complete", False)),
+            "elapsed_s": float(decision.get("elapsed_s", 0.0)),
             "target": decision["target_note"],
             "stabilization_mode": decision.get("stabilization_mode", "nominal"),
             "pos_x": round(pos_x, 2),
+            "pos_y": round(pos_y, 2),
+            "yaw_deg": round(math.degrees(yaw_rad), 1),
             "front_m": round(eff_front, 2),
             "left_m": round(left_avg, 2),
             "right_m": round(right_avg, 2),

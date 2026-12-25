@@ -63,22 +63,43 @@ class ArenaAndRobotGeometryTest(unittest.TestCase):
             top_z = cz + 0.5 * sz
             self.assertGreater(top_z, lidar_world_z + 0.02, f"{name} top ({top_z:.3f}) below 2D LiDAR ({lidar_world_z:.3f})")
 
-    def test_gazebo_urdf_passive_flippers_are_low_friction_and_limits_match(self):
+    def test_gazebo_urdf_track_insets_flipper_traction_and_limits_match(self):
         root = ET.parse(GZ_URDF_PATH).getroot()
         for wl in ("Wheel_Front_L_1", "Wheel_Front_R_1", "Wheel_Rear_L_1", "Wheel_Rear_R_1"):
             gz = root.find(f"./gazebo[@reference='{wl}']")
             self.assertIsNotNone(gz)
             self.assertGreaterEqual(float(gz.findtext("mu1")), 1.5)
+            self.assertLess(float(gz.findtext("mu2")), float(gz.findtext("mu1")))
+            cyl = root.find(f"./link[@name='{wl}']/collision/geometry/cylinder")
+            self.assertAlmostEqual(float(cyl.attrib["radius"]), 0.035, places=4)
 
+        # Non-rotating main track housing must stay inset inside R=0.035 m main wheels and slick
+        for tl in ("Track_L_1", "Track_R_1"):
+            gz = root.find(f"./gazebo[@reference='{tl}']")
+            self.assertIsNotNone(gz)
+            self.assertLessEqual(float(gz.findtext("mu1")), 0.10)
+            box = root.find(f"./link[@name='{tl}']/collision/geometry/box")
+            sz = float(box.attrib["size"].split()[2])
+            self.assertLessEqual(0.5 * sz, 0.029)
+
+        # Non-rotating flipper track housing must stay >= 6 mm inset inside R=0.0245 m driven flipper wheels
         for fl in ("Flipper_Track_FL_1", "Flipper_Track_FR_1", "Flipper_Track_RL_1", "Flipper_Track_RR_1"):
             gz = root.find(f"./gazebo[@reference='{fl}']")
             self.assertIsNotNone(gz)
-            self.assertLessEqual(float(gz.findtext("mu1")), 0.20)
+            self.assertLessEqual(float(gz.findtext("mu1")), 0.10)
+            box = root.find(f"./link[@name='{fl}']/collision/geometry/box")
+            sz = float(box.attrib["size"].split()[2])
+            self.assertLessEqual(0.5 * sz, 0.0185, f"{fl} box half-height {0.5*sz:.4f} engulfs flipper wheels!")
+            for cyl in root.findall(f"./link[@name='{fl}']/collision/geometry/cylinder"):
+                self.assertLessEqual(float(cyl.attrib["radius"]), 0.0185)
 
         for fa in ("Flipper_Front_L_1", "Flipper_Front_R_1", "Flipper_Rear_L_1", "Flipper_Rear_R_1"):
             gz = root.find(f"./gazebo[@reference='{fa}']")
             self.assertIsNotNone(gz)
-            self.assertLessEqual(float(gz.findtext("mu1")), 0.15)
+            self.assertLessEqual(float(gz.findtext("mu1")), 0.10)
+            box = root.find(f"./link[@name='{fa}']/collision/geometry/box")
+            sz = float(box.attrib["size"].split()[2])
+            self.assertLessEqual(0.5 * sz, 0.0185)
 
         # Verify joint limit orientation matches pwm_limiter_node conventions
         jf = root.find("./joint[@name='Rev_CrossShaft_Front']/limit")
@@ -88,12 +109,57 @@ class ArenaAndRobotGeometryTest(unittest.TestCase):
         self.assertAlmostEqual(float(jr.attrib["lower"]), -1.047198, places=4)
         self.assertAlmostEqual(float(jr.attrib["upper"]), 1.570796, places=4)
 
-        # ALL passive flipper wheels must also be explicitly low-friction (previously defaulted to 1.0)
+        # ALL 8 driven flipper wheels must match outer flipper tread radius (0.0245 m) with climbing
+        # traction forward (mu1) and reduced lateral scrub (mu2) for smooth differential turning.
         for idx in range(2, 10):
+            cyl = root.find(f"./link[@name='Flipper_Wheel_{idx}']/collision/geometry/cylinder")
+            self.assertIsNotNone(cyl)
+            self.assertAlmostEqual(float(cyl.attrib["radius"]), 0.0245, places=4)
             gz = root.find(f"./gazebo[@reference='Flipper_Wheel_{idx}']")
             self.assertIsNotNone(gz, f"missing gazebo friction override for Flipper_Wheel_{idx}")
-            self.assertLessEqual(float(gz.findtext("mu1")), 0.20)
-            self.assertLessEqual(float(gz.findtext("mu2")), 0.20)
+            self.assertGreaterEqual(float(gz.findtext("mu1")), 1.0)
+            self.assertLessEqual(float(gz.findtext("mu1")), 1.35)
+            self.assertLessEqual(float(gz.findtext("mu2")), 0.50)
+
+    def test_all_wheel_and_flipper_joints_axes_sides_and_drive_plugins(self):
+        root = ET.parse(GZ_URDF_PATH).getroot()
+        joints = {j.attrib["name"]: j for j in root.findall("joint")}
+
+        main_left = ["Rev_Wheel_Front_L", "Rev_Wheel_Rear_L"]
+        main_right = ["Rev_Wheel_Front_R", "Rev_Wheel_Rear_R"]
+        flip_left = [
+            "Rev_Flipper_Wheel_FL_Inner", "Rev_Flipper_Wheel_FL_Outer",
+            "Rev_Flipper_Wheel_RL_Inner", "Rev_Flipper_Wheel_RL_Outer",
+        ]
+        flip_right = [
+            "Rev_Flipper_Wheel_FR_Inner", "Rev_Flipper_Wheel_FR_Outer",
+            "Rev_Flipper_Wheel_RR_Inner", "Rev_Flipper_Wheel_RR_Outer",
+        ]
+        # Every driven wheel joint must spin about +Y so +omega always drives +X forward
+        for jn in main_left + main_right + flip_left + flip_right:
+            ax = joints[jn].find("axis").attrib["xyz"].split()
+            self.assertEqual([float(v) for v in ax], [0.0, 1.0, 0.0], f"{jn} has wrong axis {ax}")
+
+        # DiffDrive drives only the 4 same-radius main wheels (r=0.035 m) so flipper wheels never fight it
+        dd = root.find("./gazebo/plugin[@filename='gz-sim-diff-drive-system']")
+        self.assertEqual([e.text for e in dd.findall("left_joint")], main_left)
+        self.assertEqual([e.text for e in dd.findall("right_joint")], main_right)
+        self.assertAlmostEqual(float(dd.findtext("wheel_radius")), 0.035, places=4)
+        self.assertLessEqual(float(dd.findtext("max_linear_acceleration")), 0.70)
+
+        # Two velocity-mode JointControllers drive the 4 left and 4 right flipper wheels separately
+        jcs = {
+            jc.findtext("topic"): [e.text for e in jc.findall("joint_name")]
+            for jc in root.findall("./gazebo/plugin[@filename='gz-sim-joint-controller-system']")
+        }
+        self.assertEqual(set(jcs["/flipper_wheels_left/cmd_vel"]), set(flip_left))
+        self.assertEqual(set(jcs["/flipper_wheels_right/cmd_vel"]), set(flip_right))
+
+        # Every Gazebo launch file must bridge both flipper wheel velocity topics
+        for lf in ("gazebo_only_cv_slam.launch.py", "t2_gazebo.launch.py", "gazebo_rviz_sim.launch.py"):
+            txt = (REPO_ROOT / "launch" / lf).read_text(encoding="utf-8")
+            self.assertIn("/flipper_wheels_left/cmd_vel", txt, f"{lf} missing left flipper wheel bridge")
+            self.assertIn("/flipper_wheels_right/cmd_vel", txt, f"{lf} missing right flipper wheel bridge")
 
     def test_urdf_mass_com_diffdrive_and_flipper_controllers_are_stable(self):
         root = ET.parse(GZ_URDF_PATH).getroot()
@@ -151,6 +217,7 @@ class ArenaAndRobotGeometryTest(unittest.TestCase):
             self.assertGreaterEqual(float(jpc.findtext("d_gain")), 1.5)
             self.assertIsNotNone(jpc.find("cmd_max"), f"{jn} missing cmd_max")
             self.assertIsNotNone(jpc.find("cmd_min"), f"{jn} missing cmd_min")
+            self.assertLessEqual(float(jpc.findtext("cmd_max")), 25.0)
 
         # Cross-shaft joints carry physical damping
         for jn in ("Rev_CrossShaft_Front", "Rev_CrossShaft_Rear"):

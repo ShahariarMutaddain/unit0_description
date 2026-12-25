@@ -21,8 +21,9 @@ from tf2_ros import TransformBroadcaster
 
 
 TRACK_SEPARATION = 0.160
-MAIN_WHEEL_EFF_R = 0.0345
-FLIPPER_RATIO = 1.5
+MAIN_WHEEL_EFF_R = 0.035
+FLIPPER_WHEEL_R = 0.0245
+FLIPPER_RATIO = MAIN_WHEEL_EFF_R / FLIPPER_WHEEL_R   # exact v/r match (1.4286)
 TRACK_GEAR_RATIO = -1.0
 FLIPPER_GEAR_RATIO = -22.0 / 14.0
 
@@ -64,6 +65,7 @@ class GazeboMimicBridge(Node):
         self.q_rear = 0.0
         self.q_track_r = 0.0
         self.q_track_l = 0.0
+        self.gz_wheel_pos = {}
         self.s_r = 0.0
         self.s_l = 0.0
         self.last_t = time.monotonic()
@@ -96,6 +98,8 @@ class GazeboMimicBridge(Node):
                 self.q_front = float(pos)
             elif name == "Rev_CrossShaft_Rear":
                 self.q_rear = float(pos)
+            else:
+                self.gz_wheel_pos[name] = float(pos)
 
     def step(self):
         now = time.monotonic()
@@ -140,17 +144,30 @@ class GazeboMimicBridge(Node):
             "Rev_Flipper_Wheel_RR_Inner", "Rev_Flipper_Wheel_RR_Outer",
             "Rev_Flipper_Wheel_RL_Inner", "Rev_Flipper_Wheel_RL_Outer",
         ]
+        gw = self.gz_wheel_pos
+        q_wr_f = gw.get("Rev_Wheel_Front_R", self.q_track_r)
+        q_wr_r = gw.get("Rev_Wheel_Rear_R", self.q_track_r)
+        q_wl_f = gw.get("Rev_Wheel_Front_L", self.q_track_l)
+        q_wl_r = gw.get("Rev_Wheel_Rear_L", self.q_track_l)
+        q_f_r_in = gw.get("Rev_Flipper_Wheel_FR_Inner", self.q_track_r * FLIPPER_RATIO)
+        q_f_r_out = gw.get("Rev_Flipper_Wheel_FR_Outer", self.q_track_r * FLIPPER_RATIO)
+        q_f_l_in = gw.get("Rev_Flipper_Wheel_FL_Inner", self.q_track_l * FLIPPER_RATIO)
+        q_f_l_out = gw.get("Rev_Flipper_Wheel_FL_Outer", self.q_track_l * FLIPPER_RATIO)
+        q_r_r_in = gw.get("Rev_Flipper_Wheel_RR_Inner", self.q_track_r * FLIPPER_RATIO)
+        q_r_r_out = gw.get("Rev_Flipper_Wheel_RR_Outer", self.q_track_r * FLIPPER_RATIO)
+        q_r_l_in = gw.get("Rev_Flipper_Wheel_RL_Inner", self.q_track_l * FLIPPER_RATIO)
+        q_r_l_out = gw.get("Rev_Flipper_Wheel_RL_Outer", self.q_track_l * FLIPPER_RATIO)
         js.position = [
-            self.q_track_r, self.q_track_l,
+            q_wr_f, q_wl_f,
             self.q_front, self.q_rear,
-            self.q_track_r * TRACK_GEAR_RATIO, self.q_track_l * TRACK_GEAR_RATIO,
+            q_wr_f * TRACK_GEAR_RATIO, q_wl_f * TRACK_GEAR_RATIO,
             self.q_front * FLIPPER_GEAR_RATIO, self.q_rear * FLIPPER_GEAR_RATIO,
-            self.q_track_r, self.q_track_r,
-            self.q_track_l, self.q_track_l,
-            self.q_track_r * FLIPPER_RATIO, self.q_track_r * FLIPPER_RATIO,
-            self.q_track_l * FLIPPER_RATIO, self.q_track_l * FLIPPER_RATIO,
-            self.q_track_r * FLIPPER_RATIO, self.q_track_r * FLIPPER_RATIO,
-            self.q_track_l * FLIPPER_RATIO, self.q_track_l * FLIPPER_RATIO,
+            q_wr_f, q_wr_r,
+            q_wl_f, q_wl_r,
+            q_f_r_in, q_f_r_out,
+            q_f_l_in, q_f_l_out,
+            q_r_r_in, q_r_r_out,
+            q_r_l_in, q_r_l_out,
         ]
         self.joint_pub.publish(js)
 

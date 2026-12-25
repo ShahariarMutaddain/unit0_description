@@ -4493,19 +4493,19 @@
     <collision>
       <origin xyz="0.049368 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
       <geometry>
-        <box size="0.098736 0.033000 0.049000" />
+        <box size="0.098736 0.033000 0.034000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.023000" length="0.033000" />
+        <cylinder radius="0.017000" length="0.033000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.098736 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.023000" length="0.033000" />
+        <cylinder radius="0.017000" length="0.033000" />
       </geometry>
     </collision>
   </link>
@@ -4649,7 +4649,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.020000" length="0.030000" />
+        <cylinder radius="0.024500" length="0.030000" />
       </geometry>
     </collision>
   </link>
@@ -4658,7 +4658,7 @@
     <child link="Flipper_Wheel_3" />
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
-    <dynamics damping="0.050" friction="0.100" />
+    <dynamics damping="0.02" friction="0.02" />
   </joint>
   <link name="Flipper_Wheel_2">
     <inertial>
@@ -4795,7 +4795,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.020000" length="0.030000" />
+        <cylinder radius="0.024500" length="0.030000" />
       </geometry>
     </collision>
   </link>
@@ -4804,7 +4804,7 @@
     <child link="Flipper_Wheel_2" />
     <origin xyz="0.098736 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
-    <dynamics damping="0.050" friction="0.100" />
+    <dynamics damping="0.02" friction="0.02" />
   </joint>
   <link name="Flipper_Front_L_1">
     <inertial>
@@ -5120,19 +5120,19 @@
     <collision>
       <origin xyz="0.049368 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
       <geometry>
-        <box size="0.098736 0.033000 0.049000" />
+        <box size="0.098736 0.033000 0.034000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.023000" length="0.033000" />
+        <cylinder radius="0.017000" length="0.033000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.098736 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.023000" length="0.033000" />
+        <cylinder radius="0.017000" length="0.033000" />
       </geometry>
     </collision>
   </link>
@@ -5276,7 +5276,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.020000" length="0.030000" />
+        <cylinder radius="0.024500" length="0.030000" />
       </geometry>
     </collision>
   </link>
@@ -5285,7 +5285,7 @@
     <child link="Flipper_Wheel_7" />
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
-    <dynamics damping="0.050" friction="0.100" />
+    <dynamics damping="0.02" friction="0.02" />
   </joint>
   <link name="Flipper_Wheel_6">
     <inertial>
@@ -5422,7 +5422,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.020000" length="0.030000" />
+        <cylinder radius="0.024500" length="0.030000" />
       </geometry>
     </collision>
   </link>
@@ -5431,7 +5431,7 @@
     <child link="Flipper_Wheel_6" />
     <origin xyz="0.098736 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
-    <dynamics damping="0.050" friction="0.100" />
+    <dynamics damping="0.02" friction="0.02" />
   </joint>
   <link name="Flipper_CrossShaft_Rear_1">
     <inertial>
@@ -5936,19 +5936,19 @@
     <collision>
       <origin xyz="-0.049368 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
       <geometry>
-        <box size="0.098736 0.033000 0.049000" />
+        <box size="0.098736 0.033000 0.034000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.023000" length="0.033000" />
+        <cylinder radius="0.017000" length="0.033000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="-0.098736 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.023000" length="0.033000" />
+        <cylinder radius="0.017000" length="0.033000" />
       </geometry>
     </collision>
   </link>
@@ -6092,7 +6092,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.020000" length="0.030000" />
+        <cylinder radius="0.024500" length="0.030000" />
       </geometry>
     </collision>
   </link>
@@ -6101,7 +6101,7 @@
     <child link="Flipper_Wheel_4" />
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
-    <dynamics damping="0.050" friction="0.100" />
+    <dynamics damping="0.02" friction="0.02" />
   </joint>
   <link name="Flipper_Wheel_5">
     <inertial>
@@ -6238,7 +6238,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.020000" length="0.030000" />
+        <cylinder radius="0.024500" length="0.030000" />
       </geometry>
     </collision>
   </link>
@@ -6247,7 +6247,7 @@
     <child link="Flipper_Wheel_5" />
     <origin xyz="-0.098736 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
-    <dynamics damping="0.050" friction="0.100" />
+    <dynamics damping="0.02" friction="0.02" />
   </joint>
   <link name="Flipper_Rear_L_1">
     <inertial>
@@ -6563,19 +6563,19 @@
     <collision>
       <origin xyz="-0.049368 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
       <geometry>
-        <box size="0.098736 0.033000 0.049000" />
+        <box size="0.098736 0.033000 0.034000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.023000" length="0.033000" />
+        <cylinder radius="0.017000" length="0.033000" />
       </geometry>
     </collision>
     <collision>
       <origin xyz="-0.098736 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.023000" length="0.033000" />
+        <cylinder radius="0.017000" length="0.033000" />
       </geometry>
     </collision>
   </link>
@@ -6719,7 +6719,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.020000" length="0.030000" />
+        <cylinder radius="0.024500" length="0.030000" />
       </geometry>
     </collision>
   </link>
@@ -6728,7 +6728,7 @@
     <child link="Flipper_Wheel_8" />
     <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
-    <dynamics damping="0.050" friction="0.100" />
+    <dynamics damping="0.02" friction="0.02" />
   </joint>
   <link name="Flipper_Wheel_9">
     <inertial>
@@ -6865,7 +6865,7 @@
     <collision>
       <origin xyz="0.000000 0.000000 0.000000" rpy="1.570796 0.000000 0.000000" />
       <geometry>
-        <cylinder radius="0.020000" length="0.030000" />
+        <cylinder radius="0.024500" length="0.030000" />
       </geometry>
     </collision>
   </link>
@@ -6874,7 +6874,7 @@
     <child link="Flipper_Wheel_9" />
     <origin xyz="-0.098736 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
     <axis xyz="0 1 0" />
-    <dynamics damping="0.050" friction="0.100" />
+    <dynamics damping="0.02" friction="0.02" />
   </joint>
   <gazebo reference="Wheel_Front_L_1">
     <mu1>1.6</mu1>
@@ -6911,107 +6911,107 @@
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Track_FL_1">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>0.06</mu1>
+    <mu2>0.06</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Track_FR_1">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>0.06</mu1>
+    <mu2>0.06</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Track_RL_1">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>0.06</mu1>
+    <mu2>0.06</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Track_RR_1">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>0.06</mu1>
+    <mu2>0.06</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Wheel_2">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>1.15</mu1>
+    <mu2>0.40</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Wheel_3">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>1.15</mu1>
+    <mu2>0.40</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Wheel_4">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>1.15</mu1>
+    <mu2>0.40</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Wheel_5">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>1.15</mu1>
+    <mu2>0.40</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Wheel_6">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>1.15</mu1>
+    <mu2>0.40</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Wheel_7">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>1.15</mu1>
+    <mu2>0.40</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Wheel_8">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>1.15</mu1>
+    <mu2>0.40</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Wheel_9">
-    <mu1>0.12</mu1>
-    <mu2>0.12</mu2>
+    <mu1>1.15</mu1>
+    <mu2>0.40</mu2>
     <kp>1e5</kp>
     <kd>25.0</kd>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Front_L_1">
-    <mu1>0.08</mu1>
-    <mu2>0.08</mu2>
+    <mu1>0.06</mu1>
+    <mu2>0.06</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Front_R_1">
-    <mu1>0.08</mu1>
-    <mu2>0.08</mu2>
+    <mu1>0.06</mu1>
+    <mu2>0.06</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Rear_L_1">
-    <mu1>0.08</mu1>
-    <mu2>0.08</mu2>
+    <mu1>0.06</mu1>
+    <mu2>0.06</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Flipper_Rear_R_1">
-    <mu1>0.08</mu1>
-    <mu2>0.08</mu2>
+    <mu1>0.06</mu1>
+    <mu2>0.06</mu2>
     <self_collide>false</self_collide>
   </gazebo>
   <gazebo reference="Fix_Depth_Camera">
@@ -7089,7 +7089,7 @@
       <right_joint>Rev_Wheel_Rear_R</right_joint>
       <wheel_separation>0.160</wheel_separation>
       <wheel_radius>0.035</wheel_radius>
-      <max_linear_acceleration>0.9</max_linear_acceleration>
+      <max_linear_acceleration>0.65</max_linear_acceleration>
       <min_angular_acceleration>-2.8</min_angular_acceleration>
       <max_angular_acceleration>2.8</max_angular_acceleration>
       <min_linear_velocity>-0.289</min_linear_velocity>
@@ -7106,6 +7106,22 @@
     <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
       <topic>/gz/joint_states</topic>
     </plugin>
+    <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
+      <joint_name>Rev_Flipper_Wheel_FL_Inner</joint_name>
+      <joint_name>Rev_Flipper_Wheel_FL_Outer</joint_name>
+      <joint_name>Rev_Flipper_Wheel_RL_Inner</joint_name>
+      <joint_name>Rev_Flipper_Wheel_RL_Outer</joint_name>
+      <topic>/flipper_wheels_left/cmd_vel</topic>
+      <initial_velocity>0.0</initial_velocity>
+    </plugin>
+    <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
+      <joint_name>Rev_Flipper_Wheel_FR_Inner</joint_name>
+      <joint_name>Rev_Flipper_Wheel_FR_Outer</joint_name>
+      <joint_name>Rev_Flipper_Wheel_RR_Inner</joint_name>
+      <joint_name>Rev_Flipper_Wheel_RR_Outer</joint_name>
+      <topic>/flipper_wheels_right/cmd_vel</topic>
+      <initial_velocity>0.0</initial_velocity>
+    </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>Rev_CrossShaft_Front</joint_name>
       <topic>/flipper_front/cmd_pos</topic>
@@ -7113,8 +7129,8 @@
       <p_gain>40.0</p_gain>
       <i_gain>0.50</i_gain>
       <d_gain>2.5</d_gain>
-      <cmd_min>-40.0</cmd_min>
-      <cmd_max>40.0</cmd_max>
+      <cmd_min>-18.0</cmd_min>
+      <cmd_max>18.0</cmd_max>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>Rev_CrossShaft_Rear</joint_name>
@@ -7123,8 +7139,8 @@
       <p_gain>40.0</p_gain>
       <i_gain>0.50</i_gain>
       <d_gain>2.5</d_gain>
-      <cmd_min>-40.0</cmd_min>
-      <cmd_max>40.0</cmd_max>
+      <cmd_min>-18.0</cmd_min>
+      <cmd_max>18.0</cmd_max>
     </plugin>
   </gazebo>
 </robot>

@@ -48,6 +48,8 @@ def generate_launch_description():
             "/gz/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model",
             "/flipper_front/cmd_pos@std_msgs/msg/Float64]gz.msgs.Double",
             "/flipper_rear/cmd_pos@std_msgs/msg/Float64]gz.msgs.Double",
+            "/flipper_wheels_left/cmd_vel@std_msgs/msg/Float64]gz.msgs.Double",
+            "/flipper_wheels_right/cmd_vel@std_msgs/msg/Float64]gz.msgs.Double",
             "/depth_camera/image@sensor_msgs/msg/Image[gz.msgs.Image",
             "/depth_camera/depth_image@sensor_msgs/msg/Image[gz.msgs.Image",
             "/depth_camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",

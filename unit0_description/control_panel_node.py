@@ -145,7 +145,9 @@ def render_panel(state: ControlPanelState, hover_action=None) -> np.ndarray:
     cv2.rectangle(img, (0, 0), (PANEL_WIDTH, 48), (18, 21, 28), -1)
     cv2.putText(img, "unit_0  CONTROL PANEL", (16, 31),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.68, (238, 242, 248), 2, cv2.LINE_AA)
-    if state.auto_enabled:
+    if state.round_complete and state.auto_enabled:
+        pill_bg, pill_txt = (46, 152, 72), "ROUND DONE"
+    elif state.auto_enabled:
         pill_bg, pill_txt = (46, 152, 72), "AUTO ON"
     else:
         pill_bg, pill_txt = (36, 138, 212), "MANUAL"
@@ -159,15 +161,19 @@ def render_panel(state: ControlPanelState, hover_action=None) -> np.ndarray:
     cv2.rectangle(img, (14, 58), (546, 218), (62, 70, 84), 1)
     pwm_short = state.pwm_text.split("|")[0].strip() if "|" in state.pwm_text else state.pwm_text
     nav_disp = state.nav_state if len(state.nav_state) <= 27 else state.nav_state[:26] + "."
-    cv2.putText(img, f"STATE: {nav_disp}", (26, 81),
+    cv2.putText(img, f"STATE: {nav_disp}", (26, 77),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.39, (230, 236, 244), 1, cv2.LINE_AA)
-    cv2.putText(img, f"STAB: {state.stab_mode}", (294, 81),
+    cv2.putText(img, f"STAB: {state.stab_mode}", (294, 77),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.39, (170, 210, 245), 1, cv2.LINE_AA)
-    cv2.putText(img, pwm_short, (466, 81),
+    cv2.putText(img, pwm_short, (466, 77),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.39, (185, 200, 218), 1, cv2.LINE_AA)
+    phase_col = (95, 225, 130) if state.round_complete else (175, 190, 208)
+    phase_txt = f"PHASE: {state.nav_phase}  |  t={state.elapsed_s:.1f}s"
+    cv2.putText(img, phase_txt, (26, 92),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.33, phase_col, 1, cv2.LINE_AA)
 
-    _draw_angle_bar(img, 26, 112, 232, 16, "ROLL", state.roll_deg)
-    _draw_angle_bar(img, 294, 112, 238, 16, "PITCH", state.pitch_deg)
+    _draw_angle_bar(img, 26, 114, 232, 16, "ROLL", state.roll_deg)
+    _draw_angle_bar(img, 294, 114, 238, 16, "PITCH", state.pitch_deg)
 
     _draw_flipper_diagram(img, 142, 168, state.actual_front_up, state.actual_rear_up)
     cv2.putText(
@@ -274,6 +280,13 @@ class ControlPanelNode(Node):
             if "enabled" in data:
                 self.state.sync_auto_state(bool(data["enabled"]))
             self.state.nav_state = str(data.get("state", self.state.nav_state))
+            self.state.nav_phase = str(data.get("phase", self.state.nav_phase))
+            self.state.round_complete = bool(data.get("round_complete", self.state.round_complete))
+            if "elapsed_s" in data:
+                try:
+                    self.state.elapsed_s = float(data["elapsed_s"])
+                except (TypeError, ValueError):
+                    pass
             self.state.stab_mode = str(data.get("stabilization_mode", self.state.stab_mode))
 
     def on_auto_enable(self, msg: Bool):

@@ -21,13 +21,24 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Point
+from nav_msgs.msg import Odometry
 from sensor_msgs.msg import PointCloud2, LaserScan
 from std_msgs.msg import String, ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
 try:
-    from .nav_utils import LIDAR_HEIGHT_ABOVE_GROUND_M, analyze_terrain_points
+    from .nav_utils import (
+        LIDAR_HEIGHT_ABOVE_GROUND_M,
+        analyze_terrain_points,
+        level_point_cloud,
+        quat_to_rpy,
+    )
 except ImportError:
-    from nav_utils import LIDAR_HEIGHT_ABOVE_GROUND_M, analyze_terrain_points
+    from nav_utils import (
+        LIDAR_HEIGHT_ABOVE_GROUND_M,
+        analyze_terrain_points,
+        level_point_cloud,
+        quat_to_rpy,
+    )
 
 
 LIDAR_HEIGHT_M = LIDAR_HEIGHT_ABOVE_GROUND_M  # exact lidar_scan_frame height above ground
@@ -55,14 +66,21 @@ class LidarTerrainNode(Node):
     def __init__(self):
         super().__init__("unit0_lidar_terrain")
         self.has_cloud = False
+        self.odom_roll = 0.0
+        self.odom_pitch = 0.0
 
         self.marker_pub = self.create_publisher(MarkerArray, "/terrain/analysis_markers", 10)
         self.status_pub = self.create_publisher(String, "/terrain/status", 10)
 
+        self.create_subscription(Odometry, "/odom", self.on_odom, 10)
         self.create_subscription(PointCloud2, "/lidar/points", self.on_cloud, 10)
         self.create_subscription(LaserScan, "/lidar", self.on_scan, 10)
         self.create_subscription(LaserScan, "/lidar/scan", self.on_scan, 10)
         self.get_logger().info("unit0_lidar_terrain analyzer ready on /lidar/points & /lidar/scan")
+
+    def on_odom(self, msg: Odometry):
+        q = msg.pose.pose.orientation
+        self.odom_roll, self.odom_pitch, _ = quat_to_rpy(q.x, q.y, q.z, q.w)
 
     def on_cloud(self, msg: PointCloud2):
         self.has_cloud = True
@@ -70,7 +88,8 @@ class LidarTerrainNode(Node):
         if pts.shape[0] == 0:
             return
 
-        result = analyze_terrain_points(pts, lidar_height_m=LIDAR_HEIGHT_M)
+        pts_level = level_point_cloud(pts, self.odom_roll, self.odom_pitch)
+        result = analyze_terrain_points(pts_level, lidar_height_m=LIDAR_HEIGHT_M)
         roi = result["roi"]
         z_ground_rel = result["z_ground_rel"]
         slope_deg = result["slope_deg"]

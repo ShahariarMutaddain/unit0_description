@@ -6,20 +6,28 @@ Key Gazebo Harmonic (gz-sim8 / DART) engineering fixes:
 - Uses `gz-sim-diff-drive-system` on the 4 real spinning wheel joints
   (`Rev_Wheel_Front_L`, `Rev_Wheel_Rear_L`, `Rev_Wheel_Front_R`, `Rev_Wheel_Rear_R`),
   which works 100% reliably on DART/ODE/Bullet (unlike TrackController fdir1 hacks on DART).
-- Sets the 4 powered wheel collision cylinders to radius 0.0350 m (mu=1.8) matching the
-  outer track envelope, while reducing fixed Track_{L,R}_1 collision boxes slightly (height 0.058 m,
-  mu=0.04) so the rover never drags or gets stuck on the floor.
+- Sets the 4 powered main wheel collision cylinders to radius 0.0350 m (mu1=1.6, mu2=0.85) matching
+  the outer track envelope, while insetting fixed Track_{L,R}_1 collision boxes (height 0.056 m,
+  r=0.028 m, mu=0.04) so the wheels carry traction cleanly with zero static-belt drag.
+- Fixes flipper wheel & track collisions: sets ALL 8 flipper wheel collision cylinders
+  (Flipper_Wheel_2..9) to radius 0.0245 m matching the outer flipper tread envelope, and insets ALL
+  4 non-rotating Flipper_Track_*_1 collision boxes (height 0.034 m) and cylinders (r=0.017 m) by
+  7.5 mm so the driven flipper wheels actually contact ground/ramps instead of being engulfed.
+- Drives ALL 8 flipper wheels in Gazebo Harmonic via two gz-sim-joint-controller-system plugins
+  (/flipper_wheels_left/cmd_vel and /flipper_wheels_right/cmd_vel) at exact linear-velocity-matched
+  angular speeds (v / 0.0245 rad/s from pwm_limiter_node.py), with climbing traction (mu1=1.15)
+  and reduced lateral scrubbing (mu2=0.40) so turns stay smooth and never bind or tip.
 - Adds valid <inertial> to Track_{L,R}_Drive_Frame and strips <mimic> tags from the Gazebo copy.
 - Adds <preserveFixedJoint> + <disableFixedJointLumping> on Fix_Depth_Camera and Fix_LiDAR.
 - Caps DiffDrive velocity to 40% PWM (max_linear_velocity = 0.289 m/s, max_angular_velocity = 1.20 rad/s)
   with smooth acceleration limits to prevent snap-turn sideways tipping.
 - Replaces Fusion steel-density link masses (19.6 kg total, 1.22 kg LiDAR at z=0.166 m) with
   realistic RMRC rover mass/inertia distribution (~6 kg total, low centered CoM).
-- Sets anisotropic wheel friction (mu1=1.6 longitudinal traction, mu2=0.85 lateral scrubbing relief)
-  with well-damped contact (kp=1e5, kd=25.0), and keeps ALL passive flipper links/wheels low-friction
-  so flippers brace and slide without snagging.
-- Adds joint damping and well-damped PID gains (p=40, i=0.5, d=2.5, cmd clamped to ±40 N·m)
-  on Rev_CrossShaft_Front and Rev_CrossShaft_Rear so flippers physically support and recover the chassis.
+- Sets anisotropic wheel friction on main wheels (mu1=1.6, mu2=0.85) and driven flipper wheels
+  (mu1=1.15, mu2=0.40) with well-damped contact (kp=1e5, kd=25.0), and keeps ALL non-rotating
+  track/arm housings inset and low-friction (mu=0.04..0.06) so nothing drags or snags.
+- Adds joint damping and well-damped PID gains (p=40, i=0.5, d=2.5, cmd clamped to ±18 N·m)
+  on Rev_CrossShaft_Front and Rev_CrossShaft_Rear so flippers smoothly brace without vaulting the chassis.
 - Configures 3D 16-ring GPU LiDAR (min range 0.18 m, -25 deg to +15 deg) to detect 10 cm K-Rails,
   15 deg ramps, Pinch Points, and overhead Negotiate bars without chassis self-hits.
 """
@@ -34,7 +42,7 @@ OUT_GZ_URDF = REPO_ROOT / "urdf" / "unit_0_gazebo.urdf"
 PWM_RATIO = 0.40
 MAX_LINEAR_VEL = round(0.722 * PWM_RATIO, 3)   # 0.289 m/s (~200 RPM @ 40% PWM)
 MAX_ANGULAR_VEL = round(3.00 * PWM_RATIO, 3)   # 1.200 rad/s (@ 40% PWM, reduced to prevent snap-tipping)
-MAX_LINEAR_ACCEL = 0.90                        # m/s^2 (prevents nose-dive/wheelie jerks)
+MAX_LINEAR_ACCEL = 0.65                        # m/s^2 (prevents nose-dive/wheelie jerks over crests)
 MAX_ANGULAR_ACCEL = 2.80                       # rad/s^2 (prevents violent sideways roll impulse)
 
 # Realistic target masses (kg) replacing Fusion steel-density defaults in the Gazebo copy.
@@ -166,12 +174,25 @@ def main():
                 if cyl is not None:
                     cyl.attrib["radius"] = f"{min(float(cyl.attrib['radius']), 0.028):.6f}"
 
-        # Keep flipper tracks moderate radius so they aid climbing and act as wide outriggers when lowered
-        if lname in flipper_track_links:
+        # Expand driven flipper wheels to match the outer flipper tread envelope (R = 0.0245 m)
+        # so they actually touch ramps/K-Rails and propel the chassis cleanly instead of spinning in air.
+        if lname in flipper_wheel_links:
             for col in link.findall("collision"):
                 cyl = col.find("geometry/cylinder")
                 if cyl is not None:
-                    cyl.attrib["radius"] = f"{min(float(cyl.attrib['radius']), 0.023):.6f}"
+                    cyl.attrib["radius"] = "0.024500"
+
+        # Inset ALL non-rotating flipper track housing boxes & cylinders by 7.5 mm inside the R=0.0245 m
+        # driven flipper wheels (previously box height 0.049 m engulfed the R=0.020 m wheels by 4.5 mm!).
+        if lname in flipper_track_links:
+            for col in link.findall("collision"):
+                box = col.find("geometry/box")
+                if box is not None:
+                    sx, sy, sz = map(float, box.attrib["size"].split())
+                    box.attrib["size"] = f"{sx:.6f} {sy:.6f} {min(sz, 0.034):.6f}"
+                cyl = col.find("geometry/cylinder")
+                if cyl is not None:
+                    cyl.attrib["radius"] = f"{min(float(cyl.attrib['radius']), 0.017):.6f}"
 
     # Remove <mimic> tags from Gazebo copy (gazebo_mimic_bridge.py mirrors them in RViz2),
     # and add physical joint damping/friction on the two powered flipper cross-shafts.
@@ -179,6 +200,12 @@ def main():
         mim = joint.find("mimic")
         if mim is not None:
             joint.remove(mim)
+        if joint.attrib.get("name", "").startswith("Rev_Flipper_Wheel_"):
+            dyn = joint.find("dynamics")
+            if dyn is None:
+                dyn = ET.SubElement(joint, "dynamics")
+            dyn.attrib["damping"] = "0.02"
+            dyn.attrib["friction"] = "0.02"
         if joint.attrib.get("name") in ("Rev_CrossShaft_Front", "Rev_CrossShaft_Rear"):
             lim = joint.find("limit")
             if lim is not None:
@@ -207,28 +234,28 @@ def main():
 
     for fl in sorted(flipper_track_links):
         gz_fl = ET.SubElement(robot, "gazebo", {"reference": fl})
-        # Passive unpowered flipper skids: low friction avoids braking/wheel slip on ramps and K-Rails,
-        # while well-damped contact supports chassis weight smoothly when deployed as outriggers.
-        ET.SubElement(gz_fl, "mu1").text = "0.12"
-        ET.SubElement(gz_fl, "mu2").text = "0.12"
+        # Non-rotating inner track frame (inset 7.5 mm inside driven flipper wheels): slick skid guard.
+        ET.SubElement(gz_fl, "mu1").text = "0.06"
+        ET.SubElement(gz_fl, "mu2").text = "0.06"
         ET.SubElement(gz_fl, "kp").text = "1e5"
         ET.SubElement(gz_fl, "kd").text = "25.0"
         ET.SubElement(gz_fl, "self_collide").text = "false"
 
     for fw in sorted(flipper_wheel_links):
         gz_fw = ET.SubElement(robot, "gazebo", {"reference": fw})
-        # Previously omitted (default mu=1.0), causing passive flipper rollers to snag ramps/walls.
-        ET.SubElement(gz_fw, "mu1").text = "0.12"
-        ET.SubElement(gz_fw, "mu2").text = "0.12"
+        # Driven flipper wheels (synced v/r with main tracks via JointController):
+        # climbing traction forward (mu1=1.15) and low lateral scrub (mu2=0.40) for smooth turns.
+        ET.SubElement(gz_fw, "mu1").text = "1.15"
+        ET.SubElement(gz_fw, "mu2").text = "0.40"
         ET.SubElement(gz_fw, "kp").text = "1e5"
         ET.SubElement(gz_fw, "kd").text = "25.0"
         ET.SubElement(gz_fw, "self_collide").text = "false"
 
     for fa in sorted(flipper_arm_links):
         gz_fa = ET.SubElement(robot, "gazebo", {"reference": fa})
-        # Structural flipper arm boxes extend wider than flipper tracks; keep slick so they never snag.
-        ET.SubElement(gz_fa, "mu1").text = "0.08"
-        ET.SubElement(gz_fa, "mu2").text = "0.08"
+        # Structural flipper arm boxes (inset 8 mm inside R=0.0245 m wheels): slick so they never snag.
+        ET.SubElement(gz_fa, "mu1").text = "0.06"
+        ET.SubElement(gz_fa, "mu2").text = "0.06"
         ET.SubElement(gz_fa, "self_collide").text = "false"
 
     # Keep Depth Camera & LiDAR fixed links un-lumped so sensor poses match CAD frames exactly
@@ -319,6 +346,38 @@ def main():
     })
     ET.SubElement(jsp, "topic").text = "/gz/joint_states"
 
+    # Synchronized velocity-mode JointControllers for all 8 flipper wheels (left & right banks).
+    # Driven at exact linear-speed-matched rad/s (v / 0.0245) by pwm_limiter_node.py so smaller
+    # flipper wheels never fight the larger (r=0.035 m) DiffDrive main wheels.
+    for topic, jnames in [
+        (
+            "/flipper_wheels_left/cmd_vel",
+            [
+                "Rev_Flipper_Wheel_FL_Inner",
+                "Rev_Flipper_Wheel_FL_Outer",
+                "Rev_Flipper_Wheel_RL_Inner",
+                "Rev_Flipper_Wheel_RL_Outer",
+            ],
+        ),
+        (
+            "/flipper_wheels_right/cmd_vel",
+            [
+                "Rev_Flipper_Wheel_FR_Inner",
+                "Rev_Flipper_Wheel_FR_Outer",
+                "Rev_Flipper_Wheel_RR_Inner",
+                "Rev_Flipper_Wheel_RR_Outer",
+            ],
+        ),
+    ]:
+        jc = ET.SubElement(gz, "plugin", {
+            "filename": "gz-sim-joint-controller-system",
+            "name": "gz::sim::systems::JointController",
+        })
+        for jn in jnames:
+            ET.SubElement(jc, "joint_name").text = jn
+        ET.SubElement(jc, "topic").text = topic
+        ET.SubElement(jc, "initial_velocity").text = "0.0"
+
     for jn, topic in [
         ("Rev_CrossShaft_Front", "/flipper_front/cmd_pos"),
         ("Rev_CrossShaft_Rear", "/flipper_rear/cmd_pos"),
@@ -333,8 +392,8 @@ def main():
         ET.SubElement(jpc, "p_gain").text = "40.0"
         ET.SubElement(jpc, "i_gain").text = "0.50"
         ET.SubElement(jpc, "d_gain").text = "2.5"
-        ET.SubElement(jpc, "cmd_min").text = "-40.0"
-        ET.SubElement(jpc, "cmd_max").text = "40.0"
+        ET.SubElement(jpc, "cmd_min").text = "-18.0"
+        ET.SubElement(jpc, "cmd_max").text = "18.0"
 
     ET.indent(robot, space="  ")
     tree.write(OUT_GZ_URDF, encoding="unicode", xml_declaration=True)

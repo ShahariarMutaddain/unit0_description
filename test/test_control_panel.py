@@ -57,6 +57,9 @@ class ControlPanelUtilsTest(unittest.TestCase):
 
     def test_manual_drive_immediately_overrides_auto_and_clamps_flippers(self):
         st = ControlPanelState(auto_enabled=True)
+        self.assertEqual(st.nav_phase, "LANE_A_OUTBOUND")
+        self.assertFalse(st.round_complete)
+        self.assertEqual(st.elapsed_s, 0.0)
         eff = st.apply_action("forward")
         self.assertFalse(st.auto_enabled)
         self.assertIs(eff["auto_enable"], False)

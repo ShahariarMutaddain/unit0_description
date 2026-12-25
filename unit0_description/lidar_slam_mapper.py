@@ -30,6 +30,7 @@ try:
         LIDAR_HEIGHT_ABOVE_GROUND_M,
         correlative_scan_match,
         filter_vertical_wall_points,
+        level_point_cloud,
         quat_to_rpy,
     )
 except ImportError:
@@ -37,6 +38,7 @@ except ImportError:
         LIDAR_HEIGHT_ABOVE_GROUND_M,
         correlative_scan_match,
         filter_vertical_wall_points,
+        level_point_cloud,
         quat_to_rpy,
     )
 
@@ -80,6 +82,8 @@ class LidarSlamMapper(Node):
         # Raw odometry pose (starts at (0, 0, 0) in Gazebo DiffDrive odom frame)
         self.odom_x = 0.0
         self.odom_y = 0.0
+        self.odom_roll = 0.0
+        self.odom_pitch = 0.0
         self.odom_yaw = 0.0
         self.has_odom = False
         self.has_cloud = False
@@ -92,6 +96,7 @@ class LidarSlamMapper(Node):
         self.ry = 0.0
         self.ryaw = 0.0
         self.slip_detected = False
+        self._slip_streak = 0
         self.scan_matched = False
 
         map_qos = QoSProfile(
@@ -137,9 +142,11 @@ class LidarSlamMapper(Node):
         ox = float(msg.pose.pose.position.x)
         oy = float(msg.pose.pose.position.y)
         q = msg.pose.pose.orientation
-        _, _, oyaw = quat_to_rpy(q.x, q.y, q.z, q.w)
+        oroll, opitch, oyaw = quat_to_rpy(q.x, q.y, q.z, q.w)
         self.odom_x = ox
         self.odom_y = oy
+        self.odom_roll = oroll
+        self.odom_pitch = opitch
         self.odom_yaw = oyaw
         if not self.has_odom:
             self.has_odom = True
@@ -181,7 +188,8 @@ class LidarSlamMapper(Node):
         zs = buf[:, offs["z"]:offs["z"] + 4].view(np.float32).ravel()
         pts = np.column_stack((xs, ys, zs))
         pts = pts[np.isfinite(pts).all(axis=1)]
-        wall_pts = filter_vertical_wall_points(pts, lidar_height_m=LIDAR_HEIGHT_ABOVE_GROUND_M)
+        pts_level = level_point_cloud(pts, self.odom_roll, self.odom_pitch)
+        wall_pts = filter_vertical_wall_points(pts_level, lidar_height_m=LIDAR_HEIGHT_ABOVE_GROUND_M)
         if wall_pts.shape[0] == 0:
             return
 
@@ -196,7 +204,11 @@ class LidarSlamMapper(Node):
             pred_x, pred_y, pred_yaw, scan_xy, prev_pose=prev_pose,
         )
         self.scan_matched = matched
-        self.slip_detected = slip
+        if slip:
+            self._slip_streak += 1
+        else:
+            self._slip_streak = 0
+        self.slip_detected = self._slip_streak >= 3
         self._update_map_to_odom(bx, by, byaw)
         self._integrate_wall_hits(scan_xy, hit_gain=0.65, free_gain=0.20)
 
@@ -233,7 +245,11 @@ class LidarSlamMapper(Node):
             pred_x, pred_y, pred_yaw, scan_xy, prev_pose=prev_pose,
         )
         self.scan_matched = matched
-        self.slip_detected = slip
+        if slip:
+            self._slip_streak += 1
+        else:
+            self._slip_streak = 0
+        self.slip_detected = self._slip_streak >= 3
         self._update_map_to_odom(bx, by, byaw)
 
         gx0, gy0 = self.world_to_grid(self.rx, self.ry)

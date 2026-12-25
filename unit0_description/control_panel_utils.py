@@ -109,6 +109,9 @@ class ControlPanelState:
 
         # Live telemetry updated from ROS subscriptions
         self.nav_state = "INIT"
+        self.nav_phase = "LANE_A_OUTBOUND"
+        self.round_complete = False
+        self.elapsed_s = 0.0
         self.stab_mode = "nominal"
         self.pwm_text = "PWM=40%"
         self.roll_deg = 0.0
