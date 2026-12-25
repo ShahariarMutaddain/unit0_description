@@ -73,6 +73,7 @@ class AutonomousNavNode(Node):
         self.has_scan = False
         self.has_cloud = False
         self.front_min = 4.0
+        self.back_min = 4.0
         self.left_min = 4.0
         self.right_min = 4.0
         self.left_avg = 2.0
@@ -81,6 +82,7 @@ class AutonomousNavNode(Node):
 
         self.cloud_sectors = {
             "front_min": 4.0,
+            "back_min": 4.0,
             "left_min": 4.0,
             "right_min": 4.0,
             "left_avg": 2.0,
@@ -176,7 +178,7 @@ class AutonomousNavNode(Node):
             pass
 
     def on_scan(self, msg: LaserScan):
-        front, left, right, sig = [], [], [], []
+        front, back, left, right, sig = [], [], [], [], []
         stride = max(1, len(msg.ranges) // 24)
         for i, r in enumerate(msg.ranges):
             if not math.isfinite(r) or r < max(0.08, msg.range_min):
@@ -187,11 +189,14 @@ class AutonomousNavNode(Node):
             a = msg.angle_min + i * msg.angle_increment
             if abs(a) <= 0.42:
                 front.append(d)
+            elif abs(a) >= 2.65:
+                back.append(d)
             elif 0.42 < a <= 1.35:
                 left.append(d)
             elif -1.35 <= a < -0.42:
                 right.append(d)
         self.front_min = min(front) if front else 4.0
+        self.back_min = min(back) if back else 4.0
         self.left_min = min(left) if left else 4.0
         self.right_min = min(right) if right else 4.0
         self.left_avg = sum(left) / len(left) if left else 2.0
@@ -234,16 +239,22 @@ class AutonomousNavNode(Node):
         tilted = abs(roll_deg) >= 10.0 or abs(pitch_deg) >= 10.0
 
         # Fuse 2D LaserScan sectors with gravity-leveled, vertical-wall-filtered 3D cloud sectors.
-        # While pitched/rolled on ramps or crests, ignore un-leveled 2D LaserScan front hits so the
+        # While pitched/rolled on ramps or crests, ignore un-leveled 2D LaserScan hits so the
         # flat bay floor does not trigger false reverse AVOID_WALL oscillation.
         if self.has_cloud:
             left_avg = self.cloud_sectors["left_avg"] if tilted else min(self.left_avg, self.cloud_sectors["left_avg"])
             right_avg = self.cloud_sectors["right_avg"] if tilted else min(self.right_avg, self.cloud_sectors["right_avg"])
+            left_min = self.cloud_sectors["left_min"] if tilted else min(self.left_min, self.cloud_sectors["left_min"])
+            right_min = self.cloud_sectors["right_min"] if tilted else min(self.right_min, self.cloud_sectors["right_min"])
+            back_min = self.cloud_sectors["back_min"] if tilted else min(self.back_min, self.cloud_sectors["back_min"])
             cloud_front = self.cloud_sectors["front_min"]
             front_min = cloud_front if tilted else self.front_min
         else:
             left_avg = self.left_avg
             right_avg = self.right_avg
+            left_min = self.left_min
+            right_min = self.right_min
+            back_min = self.back_min
             cloud_front = 4.0
             front_min = self.front_min
 
@@ -258,6 +269,7 @@ class AutonomousNavNode(Node):
         if sig is None and self.has_cloud:
             sig = (
                 self.cloud_sectors["front_min"],
+                self.cloud_sectors["back_min"],
                 self.cloud_sectors["left_min"],
                 self.cloud_sectors["right_min"],
                 self.cloud_sectors["left_avg"],
@@ -273,6 +285,9 @@ class AutonomousNavNode(Node):
             cloud_front_min=cloud_front,
             left_avg=left_avg,
             right_avg=right_avg,
+            left_min=left_min,
+            right_min=right_min,
+            back_min=back_min,
             slope_deg=slope,
             nearest_krail_m=krail,
             overhead_bar_m=overhead,
@@ -311,7 +326,8 @@ class AutonomousNavNode(Node):
         if decision["state"] != self.last_logged_state or phase != self.last_logged_phase:
             self.get_logger().info(
                 f"[AUTO] {phase} | {decision['state']} | ({pos_x:+.2f},{pos_y:+.2f}m yaw={math.degrees(yaw_rad):+.0f}d) "
-                f"front={eff_front:.2f}m r={roll_deg:+.1f}d p={pitch_deg:+.1f}d "
+                f"f={eff_front:.2f}m b={back_min:.2f}m l={left_min:.2f}m r={right_min:.2f}m "
+                f"roll={roll_deg:+.1f}d p={pitch_deg:+.1f}d "
                 f"flip=({f_cmd:+.2f},{r_cmd:+.2f}) slope={slope:+.1f}d slip={self.slip_flag} "
                 f"stab={decision.get('stabilization_mode')} t={decision.get('elapsed_s', 0.0):.1f}s "
                 f"target={decision['target_note']}"
@@ -332,6 +348,7 @@ class AutonomousNavNode(Node):
             "pos_y": round(pos_y, 2),
             "yaw_deg": round(math.degrees(yaw_rad), 1),
             "front_m": round(eff_front, 2),
+            "back_m": round(back_min, 2),
             "left_m": round(left_avg, 2),
             "right_m": round(right_avg, 2),
             "slope_deg": round(slope, 1),

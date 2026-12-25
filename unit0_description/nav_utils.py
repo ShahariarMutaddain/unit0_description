@@ -30,10 +30,12 @@ MAX_FLIPPER_WHEEL_RAD_S = 18.5       # covers outer flipper wheel at 40% PWM max
 RAW_DRIVE_SPEED = 0.722       # -> 0.289 m/s @ 40% PWM
 RAW_REVERSE_SPEED = -0.38     # -> -0.152 m/s @ 40% PWM (gentle backup, prevents violent pitching)
 RAW_MAX_ANGULAR = 3.00        # -> 1.20 rad/s @ 40% PWM (matches DiffDrive max_angular_velocity)
-RAW_TURN_AVOID = 1.65         # -> 0.66 rad/s @ 40% PWM (gentle to prevent sideways snap-tipping)
-RAW_TURN_RECOVERY = 1.45      # -> 0.58 rad/s @ 40% PWM
-RAW_TURN_PINCH = 1.35         # -> 0.54 rad/s @ 40% PWM
-RAW_TURN_ALIGN = 1.25         # -> 0.50 rad/s @ 40% PWM (smooth turnaround pivot)
+RAW_TURN_BOOST = 2.95         # -> 1.18 rad/s @ 40% PWM (yaw-stall escape pivot burst)
+RAW_TURN_RECOVERY = 2.55      # -> 1.02 rad/s @ 40% PWM (breaks static scrub during recovery pivot)
+RAW_TURN_AVOID = 2.35         # -> 0.94 rad/s @ 40% PWM (crisp wall-avoidance pivot)
+RAW_TURN_ALIGN = 2.35         # -> 0.94 rad/s @ 40% PWM (reliable turnaround pivot past scrub friction)
+RAW_TURN_ALIGN_MIN = 1.65     # -> 0.66 rad/s @ 40% PWM (minimum floor so pivot never stalls weakly)
+RAW_TURN_PINCH = 1.60         # -> 0.64 rad/s @ 40% PWM (smooth forward weave around V-pinch blocks)
 RAW_TURN_GOAL_SCAN = 0.80     # kept for backwards compatibility
 
 # Closed-loop roll/pitch stability thresholds (degrees)
@@ -41,23 +43,34 @@ ROLL_CAUTION_DEG = 10.0
 ROLL_BRACE_DEG = 16.0
 ROLL_CRITICAL_DEG = 28.0
 PITCH_SUPPORT_DEG = 8.0
-PITCH_STEEP_DEG = 20.0
-PITCH_CRITICAL_DEG = 30.0
+PITCH_STEEP_DEG = 18.0
+PITCH_CRITICAL_DEG = 32.0
 
 # Flipper posture presets in user convention (+ = tips UP, - = tips DOWN against ground).
 # Verified against unit_0_gazebo.urdf (pivot z=0.042, wheel bottom z=0.007, track box half-h=0.0245, L=0.0987):
+#   +0.34 rad (+19.5 deg): tips UP ~52 mm above ground (steep-ramp climbing ski)
+#   +0.28 rad (+16.0 deg): tips UP ~46 mm above ground (flat pure-pivot lift -> cuts lateral scrub!)
 #   +0.22 rad (+12.6 deg): tips UP ~34 mm above ground (smooth climbing ski, clears steps without vaulting)
 #    0.00 rad (  0.0 deg): bottom sits 10.5 mm above ground (clean travel, zero drag)
 #   -0.10 rad ( -5.7 deg): bottom kisses the wheel ground plane (~0 mm below -> all 4 drive wheels stay planted!)
 #   -0.14 rad ( -8.0 deg): light ground touch (~5 mm below wheel plane)
 #   -0.32 rad (-18.3 deg): firm outrigger brace (~19 mm below wheels at y=±0.1275 m)
 #   -0.46 rad (-26.4 deg): moderate push-off (~31 mm below wheels) for stuck/tip recovery without catapulting
+FLIPPER_STEEP_SKI_UP = 0.34
+FLIPPER_PIVOT_LIFT = 0.28
 FLIPPER_SKI_UP = 0.22
 FLIPPER_KISS_GROUND = -0.10
 FLIPPER_TOUCH_DOWN = -0.14
 FLIPPER_BRACE_DOWN = -0.32
 FLIPPER_PUSH_DOWN = -0.46
 FLIPPER_RECOVERY_RETRACT = -0.12
+
+# LiDAR clearance margins for pivoting & backing (sensor sits at x=+0.058 m in base_footprint;
+# front flipper tips reach +0.188 m -> +0.130 m ahead of LiDAR; rear tips reach -0.246 m behind LiDAR).
+PIVOT_FRONT_CLEAR_M = 0.36
+PIVOT_FRONT_SAFE_M = 0.44
+PIVOT_BACK_CLEAR_M = 0.32
+PIVOT_SIDE_CLEAR_M = 0.30
 
 FRONT_JOINT_LOWER = -1.570  # +90 deg tips UP  (Rev_CrossShaft_Front URDF lower=-1.570796)
 FRONT_JOINT_UPPER = 1.047   # -60 deg tips DOWN (Rev_CrossShaft_Front URDF upper=+1.047198)
@@ -174,14 +187,15 @@ def compute_attitude_stabilization(
             # without levering rear drive wheels off the deck; keep front up as climbing ski.
             t = (abs_pitch_deg - PITCH_SUPPORT_DEG) / max(1.0, PITCH_STEEP_DEG - PITCH_SUPPORT_DEG)
             rear_target = FLIPPER_KISS_GROUND - 0.08 * t      # -0.10 .. -0.18 rad
-            front_cap = 0.24 - 0.06 * t                       # +0.24 .. +0.18 rad (smooth ski!)
+            front_cap = 0.26 - 0.06 * t                       # +0.26 .. +0.20 rad (smooth ski!)
         else:
-            # Steep crest / near-wheelie (>20 deg): deploy rear deeper as anti-flip tail brace
+            # Steep climb / near-wheelie (>18 deg, e.g. 27-deg steep ridge): deploy rear as
+            # anti-flip tail brace and keep front low enough to pull with driven flipper wheels.
             t = min(1.0, (abs_pitch_deg - PITCH_STEEP_DEG) / max(1.0, PITCH_CRITICAL_DEG - PITCH_STEEP_DEG))
-            rear_target = -0.18 - 0.18 * t                    # -0.18 .. -0.36 rad
-            front_cap = 0.18 - 0.12 * t                       # +0.18 .. +0.06 rad
+            rear_target = -0.18 - 0.20 * t                    # -0.18 .. -0.38 rad
+            front_cap = 0.20 - 0.14 * t                       # +0.20 .. +0.06 rad
             if linear_x > 0.0:
-                linear_x *= (0.85 - 0.22 * t)
+                linear_x *= (0.88 - 0.22 * t)
         rear_up = min(rear_up, rear_target)
         front_up = min(front_up, front_cap)
         mode = "PITCH_UP_BRACE"
@@ -193,12 +207,12 @@ def compute_attitude_stabilization(
             front_target = FLIPPER_KISS_GROUND - 0.06 * t     # -0.10 .. -0.16 rad
             rear_cap = 0.08
         else:
-            # Steep crest exit / nose-dive (>20 deg): firm front catch & slow down smoothly
+            # Steep descent / crest exit (>18 deg, e.g. -27 deg): firm front catch & slow smoothly
             t = min(1.0, (pitch_deg - PITCH_STEEP_DEG) / max(1.0, PITCH_CRITICAL_DEG - PITCH_STEEP_DEG))
-            front_target = -0.16 - 0.20 * t                   # -0.16 .. -0.36 rad
+            front_target = -0.16 - 0.22 * t                   # -0.16 .. -0.38 rad
             rear_cap = 0.04
             if linear_x > 0.0:
-                linear_x *= (0.80 - 0.25 * t)
+                linear_x *= (0.82 - 0.25 * t)
         front_up = min(front_up, front_target)
         rear_up = min(rear_up, rear_cap)
         mode = "PITCH_DOWN_BRACE"
@@ -302,10 +316,11 @@ def filter_vertical_wall_points(
 
 
 def compute_cloud_sectors(wall_pts: np.ndarray, default_dist: float = 4.0):
-    """Compute front/left/right clearance statistics from filtered vertical-wall points."""
+    """Compute front/back/left/right clearance statistics from filtered vertical-wall points."""
     if wall_pts is None or wall_pts.shape[0] == 0:
         return {
             "front_min": default_dist,
+            "back_min": default_dist,
             "left_min": default_dist,
             "right_min": default_dist,
             "left_avg": 2.0,
@@ -317,16 +332,19 @@ def compute_cloud_sectors(wall_pts: np.ndarray, default_dist: float = 4.0):
     angs = np.arctan2(ys, xs)
 
     front_mask = (xs > 0.18) & (xs <= 2.5) & (np.abs(ys) < 0.24)
+    back_mask = (xs < -0.20) & (xs >= -2.5) & (np.abs(ys) < 0.24)
     left_mask = (angs > 0.42) & (angs <= 1.35)
     right_mask = (angs >= -1.35) & (angs < -0.42)
 
     front_min = float(np.min(xs[front_mask])) if np.any(front_mask) else default_dist
+    back_min = float(np.min(-xs[back_mask])) if np.any(back_mask) else default_dist
     left_min = float(np.min(dists[left_mask])) if np.any(left_mask) else default_dist
     right_min = float(np.min(dists[right_mask])) if np.any(right_mask) else default_dist
     left_avg = float(np.mean(dists[left_mask])) if np.any(left_mask) else 2.0
     right_avg = float(np.mean(dists[right_mask])) if np.any(right_mask) else 2.0
     return {
         "front_min": front_min,
+        "back_min": back_min,
         "left_min": left_min,
         "right_min": right_min,
         "left_avg": left_avg,
@@ -411,6 +429,8 @@ def analyze_terrain_points(pts: np.ndarray, lidar_height_m: float = LIDAR_HEIGHT
 
     if nearest_krail_m is not None and nearest_krail_m < 0.55:
         flipper_rec = f"CLIMB_APPROACH (+{FLIPPER_SKI_UP:.2f} rad UP)"
+    elif abs(slope_deg) >= PITCH_STEEP_DEG:
+        flipper_rec = f"STEEP_CLIMB (+{FLIPPER_STEEP_SKI_UP:.2f} rad UP)"
     elif abs(slope_deg) > 6.0:
         flipper_rec = f"RAMP_SUPPORT (+{FLIPPER_SKI_UP:.2f} rad)"
     else:
@@ -531,6 +551,8 @@ class NavStateMachine:
         enabled: bool = True,
         stall_cycles: int = 28,
         slip_debounce_ticks: int = 6,
+        yaw_stall_cycles: int = 20,
+        yaw_stall_min_rad: float = 0.12,
         lane_a_y: float = LANE_A_CENTER_Y,
         lane_b_y: float = LANE_B_CENTER_Y,
         green_turn_x_min: float = GREEN_TURN_X_MIN,
@@ -543,6 +565,8 @@ class NavStateMachine:
         self.enabled = bool(enabled)
         self.stall_cycles = max(4, int(stall_cycles))
         self.slip_debounce_ticks = max(2, int(slip_debounce_ticks))
+        self.yaw_stall_cycles = max(6, int(yaw_stall_cycles))
+        self.yaw_stall_min_rad = float(yaw_stall_min_rad)
 
         self.lane_a_y = float(lane_a_y)
         self.lane_b_y = float(lane_b_y)
@@ -563,19 +587,24 @@ class NavStateMachine:
 
         self.avoid_hold_ticks = 0
         self.avoid_turn_dir = 1.0
-        self.recovery_phase = None   # None, "FLIPPER_PUSH", "REVERSE", "PIVOT"
+        self.recovery_phase = None   # None, "FLIPPER_PUSH", "REVERSE", "PIVOT", "YAW_ESCAPE_BACK", "YAW_ESCAPE_TURN"
         self.recovery_ticks = 0
         self.recovery_turn_dir = 1.0
         self.recovery_cooldown = 0
         self.stuck_count = 0
+        self.yaw_stuck_count = 0
         self.tip_recovery_ticks = 0
         self.tip_count = 0
         self._turn_backup_ticks = 0
+        self._turn_wall_backoff_ticks = 0
+        self._yaw_escape_forward = False
 
         self._slip_streak = 0
         self._forward_ticks = 0
         self._scan_history = deque(maxlen=max(4, self.stall_cycles + 2))
         self._odom_history = deque(maxlen=max(4, self.stall_cycles + 2))
+        self._pivot_ticks = 0
+        self._pivot_start_yaw = None
 
     def reset_round(self):
         """Reset mission progress back to the start of Lane A."""
@@ -589,10 +618,14 @@ class NavStateMachine:
         self.recovery_ticks = 0
         self.recovery_cooldown = 0
         self.stuck_count = 0
+        self.yaw_stuck_count = 0
         self.tip_recovery_ticks = 0
         self._turn_backup_ticks = 0
+        self._turn_wall_backoff_ticks = 0
+        self._yaw_escape_forward = False
         self._slip_streak = 0
         self._reset_stall_window()
+        self._reset_yaw_stall_window()
 
     def set_enabled(self, enabled: bool):
         self.enabled = bool(enabled)
@@ -601,13 +634,34 @@ class NavStateMachine:
             self.recovery_ticks = 0
             self.avoid_hold_ticks = 0
             self.tip_recovery_ticks = 0
+            self._turn_wall_backoff_ticks = 0
             self._slip_streak = 0
             self._reset_stall_window()
+            self._reset_yaw_stall_window()
 
     def _reset_stall_window(self):
         self._forward_ticks = 0
         self._scan_history.clear()
         self._odom_history.clear()
+
+    def _reset_yaw_stall_window(self):
+        self._pivot_ticks = 0
+        self._pivot_start_yaw = None
+
+    def _check_yaw_stall(self, yaw_rad: float) -> bool:
+        """Detect pure-pivot yaw stalls (wedged against fence or stalled by lateral scrub)."""
+        if self._pivot_start_yaw is None:
+            self._pivot_start_yaw = float(yaw_rad)
+            self._pivot_ticks = 1
+            return False
+        delta = abs(wrap_angle(float(yaw_rad) - self._pivot_start_yaw))
+        if delta >= self.yaw_stall_min_rad:
+            self._pivot_start_yaw = float(yaw_rad)
+            self._pivot_ticks = 1
+            self.yaw_stuck_count = 0
+            return False
+        self._pivot_ticks += 1
+        return self._pivot_ticks >= self.yaw_stall_cycles
 
     def _check_stall(self, scan_sig, odom_xy) -> bool:
         """Detect genuine forward stall (LiDAR view stays frozen across stall_cycles)."""
@@ -632,18 +686,59 @@ class NavStateMachine:
         return False
 
     @staticmethod
-    def _pivot_cmd(yaw_err: float, max_turn: float = RAW_TURN_ALIGN, min_turn: float = 0.50) -> float:
-        w = max(-max_turn, min(max_turn, 1.8 * yaw_err))
+    def _choose_pivot_dir(yaw_err: float, left_clear: float, right_clear: float) -> float:
+        """Pick pivot direction using both target yaw error and side LiDAR clearances."""
+        # Near-180 deg ambiguity: always pivot toward the more open side.
+        if abs(yaw_err) >= 2.4:
+            return 1.0 if left_clear >= right_clear else -1.0
+        want_dir = 1.0 if yaw_err >= 0.0 else -1.0
+        want_clear = left_clear if want_dir > 0 else right_clear
+        opp_clear = right_clear if want_dir > 0 else left_clear
+        # Avoid blindly pivoting into a tight fence/pinch when the opposite side is clearly open.
+        if want_clear < PIVOT_SIDE_CLEAR_M and opp_clear > want_clear + 0.08:
+            return -want_dir
+        return want_dir
+
+    @staticmethod
+    def _pivot_cmd(
+        yaw_err: float,
+        max_turn: float = RAW_TURN_ALIGN,
+        min_turn: float = RAW_TURN_ALIGN_MIN,
+        forced_dir=None,
+    ) -> float:
+        if forced_dir is not None:
+            mag = max(min_turn, min(max_turn, max(min_turn, 2.2 * abs(yaw_err))))
+            return mag if forced_dir >= 0.0 else -mag
+        w = max(-max_turn, min(max_turn, 2.2 * yaw_err))
         if abs(w) < min_turn and abs(yaw_err) > 0.05:
             w = min_turn if yaw_err >= 0.0 else -min_turn
         return w
+
+    def _enter_yaw_escape(self, eff_front: float, back_min: float, left_clear: float, right_clear: float):
+        """Start back-and-pivot (or forward-nudge-and-pivot) escape when a pure pivot stalls."""
+        self.yaw_stuck_count += 1
+        base_dir = 1.0 if left_clear >= right_clear else -1.0
+        self.recovery_turn_dir = base_dir if (self.yaw_stuck_count % 2 == 1) else -base_dir
+        self._reset_yaw_stall_window()
+        self._reset_stall_window()
+        # Move away from whichever end is closer (prefer reversing when front is close & back is clear).
+        if eff_front <= back_min and back_min > 0.24:
+            self._yaw_escape_forward = False
+        elif eff_front > 0.34:
+            self._yaw_escape_forward = True
+        else:
+            self._yaw_escape_forward = False
+        self.recovery_phase = "YAW_ESCAPE_BACK"
+        self.recovery_ticks = 8
 
     def _enter_turnaround(self, pos_x: float):
         self.phase = "TURNAROUND_TO_LANE_B"
         self.green_bay_visited = True
         self.avoid_hold_ticks = 0
         self._turn_backup_ticks = 0
+        self._turn_wall_backoff_ticks = 0
         self._reset_stall_window()
+        self._reset_yaw_stall_window()
         if pos_x > self.green_turn_x_max:
             self.turn_subphase = "BACK_CLEAR_PINCH"
         else:
@@ -671,6 +766,9 @@ class NavStateMachine:
         pos_y: float = 0.0,
         yaw_rad: float = 0.0,
         dt: float = 0.10,
+        left_min=None,
+        right_min=None,
+        back_min: float = 4.0,
     ):
         """Run one navigation cycle with smooth attitude bracing and full-round state tracking.
 
@@ -775,6 +873,15 @@ class NavStateMachine:
             self.target_note = "scanning"
 
         eff_front = min(front_min, cloud_front_min)
+        eff_back = float(back_min)
+        eff_left_min = float(left_min) if left_min is not None else float(left_avg)
+        eff_right_min = float(right_min) if right_min is not None else float(right_avg)
+        left_score = min(float(left_avg), eff_left_min + 0.15)
+        right_score = min(float(right_avg), eff_right_min + 0.15)
+        # On flat ground, lift flippers cleanly during pure in-place pivots to slash lateral scrub drag
+        # and slightly shorten diagonal sweep radius (attitude stabilizer still overrides if tilted).
+        is_flat = (roll_deg < ROLL_CAUTION_DEG and abs_pitch_deg < PITCH_SUPPORT_DEG)
+        pivot_flip = FLIPPER_PIVOT_LIFT if is_flat else 0.05
 
         # Track debounced wheel-slip streak (only while actively driving forward outside cooldown).
         if slip_flag and self.recovery_cooldown == 0 and self.recovery_phase is None:
@@ -815,24 +922,52 @@ class NavStateMachine:
         else:
             self.tip_recovery_ticks = 0
 
-        # 2. Active stall recovery sequence (runs to completion with cooldown & escalation).
+        # 2. Active stall / yaw-stall recovery sequences (run to completion with LiDAR checks).
+        if self.recovery_phase == "YAW_ESCAPE_BACK":
+            self.recovery_ticks -= 1
+            if self._yaw_escape_forward:
+                blocked = eff_front <= 0.28
+                vx_esc = 0.0 if blocked else 0.28
+                state_esc = "YAW_STALL_ESCAPE_FWD"
+            else:
+                blocked = eff_back <= 0.24
+                vx_esc = 0.0 if blocked else RAW_REVERSE_SPEED
+                state_esc = "YAW_STALL_ESCAPE_BACK"
+            if self.recovery_ticks <= 0 or blocked:
+                self.recovery_phase = "YAW_ESCAPE_TURN"
+                self.recovery_ticks = 10
+            return _finalize(state_esc, vx_esc, 0.0, pivot_flip, pivot_flip, "YAW_ESCAPE_CLEAR")
+
+        if self.recovery_phase == "YAW_ESCAPE_TURN":
+            self.recovery_ticks -= 1
+            if self.recovery_ticks <= 0:
+                self.recovery_phase = None
+                self._reset_yaw_stall_window()
+                self._reset_stall_window()
+            return _finalize(
+                "YAW_STALL_ESCAPE_TURN", 0.0, self.recovery_turn_dir * RAW_TURN_BOOST,
+                pivot_flip, pivot_flip, "YAW_ESCAPE_PIVOT"
+            )
+
         if self.recovery_phase == "FLIPPER_PUSH":
             self.recovery_ticks -= 1
             push_deep = (self.recovery_ticks % 4) >= 2
             f_cmd = FLIPPER_PUSH_DOWN if push_deep else FLIPPER_BRACE_DOWN
             r_cmd = FLIPPER_BRACE_DOWN if push_deep else FLIPPER_PUSH_DOWN
-            if self.recovery_ticks <= 0:
+            if self.recovery_ticks <= 0 or eff_back <= 0.22:
                 self.recovery_phase = "REVERSE"
                 self.recovery_ticks = 6
-            return _finalize("STALL_RECOVERY_FLIPPER_PUSH", RAW_REVERSE_SPEED * 0.55, 0.0, f_cmd, r_cmd, "HIGH_CENTER_PUSH")
+            vx_push = 0.0 if eff_back <= 0.22 else RAW_REVERSE_SPEED * 0.55
+            return _finalize("STALL_RECOVERY_FLIPPER_PUSH", vx_push, 0.0, f_cmd, r_cmd, "HIGH_CENTER_PUSH")
 
         if self.recovery_phase == "REVERSE":
             self.recovery_ticks -= 1
-            if self.recovery_ticks <= 0:
+            if self.recovery_ticks <= 0 or eff_back <= 0.26:
                 self.recovery_phase = "PIVOT"
                 self.recovery_ticks = 7
+            vx_rev = 0.0 if eff_back <= 0.26 else RAW_REVERSE_SPEED
             # Keep flippers gently touching down (not deeply levered!) while backing off a bump
-            return _finalize("STALL_RECOVERY_BACK", RAW_REVERSE_SPEED, 0.0, FLIPPER_KISS_GROUND, FLIPPER_KISS_GROUND, "STALL_BACK_BRACE")
+            return _finalize("STALL_RECOVERY_BACK", vx_rev, 0.0, FLIPPER_KISS_GROUND, FLIPPER_KISS_GROUND, "STALL_BACK_BRACE")
 
         if self.recovery_phase == "PIVOT":
             self.recovery_ticks -= 1
@@ -841,16 +976,18 @@ class NavStateMachine:
                 self.recovery_cooldown = min(55, 25 + 10 * min(self.stuck_count, 3))
                 self._slip_streak = 0
                 self._reset_stall_window()
+                self._reset_yaw_stall_window()
             return _finalize(
                 "STALL_RECOVERY_TURN", 0.0, self.recovery_turn_dir * RAW_TURN_RECOVERY,
-                FLIPPER_KISS_GROUND, FLIPPER_KISS_GROUND, "STALL_PIVOT_BRACE"
+                pivot_flip, pivot_flip, "STALL_PIVOT_LIFT"
             )
 
         # 3. Moderate lateral roll: brake and deploy wide outrigger flippers
         if roll_deg >= ROLL_BRACE_DEG:
             self._reset_stall_window()
+            self._reset_yaw_stall_window()
             gentle_v = 0.14 if eff_front > 0.35 else 0.0
-            gentle_w = max(-0.45, min(0.45, 0.25 * (left_avg - right_avg)))
+            gentle_w = max(-0.45, min(0.45, 0.25 * (left_score - right_score)))
             return _finalize("ANTI_TIP_BRACE", gentle_v, gentle_w, FLIPPER_BRACE_DOWN, FLIPPER_BRACE_DOWN)
 
         # 4. Deterministic phase transitions (evaluated BEFORE obstacle avoidance so entering the
@@ -862,43 +999,72 @@ class NavStateMachine:
             if pos_x <= self.lane_b_exit_x:
                 self.phase = "RETURN_TO_START"
                 self.avoid_hold_ticks = 0
+                self._turn_wall_backoff_ticks = 0
                 self._reset_stall_window()
+                self._reset_yaw_stall_window()
 
-        # 5. Handle Phase 2: TURNAROUND_TO_LANE_B (pivot north, cross green bay, align west)
+        # 5. Handle Phase 2: TURNAROUND_TO_LANE_B (LiDAR-aware pivot north, cross green bay, align west)
         if self.phase == "TURNAROUND_TO_LANE_B":
             self._reset_stall_window()
-            # Slightly above zero keeps outer flipper tips completely clear while turning on flat floor
-            f_turn, r_turn = 0.05, 0.05
 
             if self.turn_subphase == "BACK_CLEAR_PINCH":
+                self._reset_yaw_stall_window()
                 self._turn_backup_ticks += 1
-                if pos_x <= self.green_turn_x_target + 0.06 or self._turn_backup_ticks >= 25:
+                if pos_x <= self.green_turn_x_target + 0.06 or self._turn_backup_ticks >= 25 or eff_back <= 0.26:
                     self.turn_subphase = "TURN_TO_NORTH"
                 else:
-                    return _finalize("TURNAROUND_CLEAR_PINCH", -0.24, 0.0, f_turn, r_turn, "turn_backup")
+                    return _finalize("TURNAROUND_CLEAR_PINCH", -0.24, 0.0, pivot_flip, pivot_flip, "turn_backup")
 
             if self.turn_subphase == "TURN_TO_NORTH":
                 err = wrap_angle(0.5 * math.pi - yaw_rad)
                 if abs(err) < 0.24:
                     self.turn_subphase = "CROSS_GREEN_BAY"
+                    self._turn_wall_backoff_ticks = 0
+                    self._reset_yaw_stall_window()
                 else:
-                    # Prefer turning left (+w) away from the south fence & pinch blocks on large error
-                    wz = self._pivot_cmd(err if abs(err) < 2.5 else 1.0)
-                    return _finalize("TURNAROUND_TO_NORTH", 0.0, wz, f_turn, r_turn, "turn_north")
+                    # Back away before pivoting if too close to a wall/fence ahead and rear is open
+                    if eff_front < PIVOT_FRONT_CLEAR_M and eff_back > PIVOT_BACK_CLEAR_M and self._turn_wall_backoff_ticks < 10:
+                        self._turn_wall_backoff_ticks += 1
+                        self._reset_yaw_stall_window()
+                        return _finalize("TURNAROUND_BACK_OFF", RAW_REVERSE_SPEED, 0.0, pivot_flip, pivot_flip, "lidar_backoff")
+                    if eff_front >= PIVOT_FRONT_SAFE_M:
+                        self._turn_wall_backoff_ticks = 0
+                    if self._check_yaw_stall(yaw_rad):
+                        self._enter_yaw_escape(eff_front, eff_back, eff_left_min, eff_right_min)
+                        return _finalize(
+                            "YAW_STALL_ESCAPE_BACK" if not self._yaw_escape_forward else "YAW_STALL_ESCAPE_FWD",
+                            0.0 if (not self._yaw_escape_forward and eff_back <= 0.24) else (RAW_REVERSE_SPEED if not self._yaw_escape_forward else 0.28),
+                            0.0, pivot_flip, pivot_flip, "YAW_ESCAPE_CLEAR"
+                        )
+                    turn_dir = self._choose_pivot_dir(err, eff_left_min, eff_right_min)
+                    max_w = RAW_TURN_BOOST if (eff_front < PIVOT_FRONT_CLEAR_M and eff_back <= PIVOT_BACK_CLEAR_M) else RAW_TURN_ALIGN
+                    wz = self._pivot_cmd(err, max_turn=max_w, forced_dir=turn_dir)
+                    return _finalize("TURNAROUND_TO_NORTH", 0.0, wz, pivot_flip, pivot_flip, "turn_north")
 
             if self.turn_subphase == "CROSS_GREEN_BAY":
-                if pos_y >= self.lane_b_y - 0.08 or (eff_front < 0.26 and pos_y >= self.lane_b_y - 0.22):
+                if (
+                    pos_y >= self.lane_b_y - 0.10
+                    or (eff_front < 0.40 and pos_y >= self.lane_b_y - 0.25)
+                    or eff_front < 0.34
+                ):
                     self.turn_subphase = "ALIGN_TO_LANE_B"
+                    self._turn_wall_backoff_ticks = 0
+                    self._reset_yaw_stall_window()
                 else:
                     # Stay centered around x = GREEN_TURN_X_TARGET (2.78) between divider (2.40) and pinches (3.15)
                     x_corr = max(-0.45, min(0.45, 1.3 * (pos_x - self.green_turn_x_target)))
                     target_yaw = 0.5 * math.pi + x_corr
                     err = wrap_angle(target_yaw - yaw_rad)
                     if abs(err) > 0.70:
-                        return _finalize("TURNAROUND_TO_NORTH", 0.0, self._pivot_cmd(err), f_turn, r_turn, "turn_north")
-                    wz = max(-0.90, min(0.90, 1.3 * err))
+                        if self._check_yaw_stall(yaw_rad):
+                            self._enter_yaw_escape(eff_front, eff_back, eff_left_min, eff_right_min)
+                            return _finalize("YAW_STALL_ESCAPE_BACK", RAW_REVERSE_SPEED if eff_back > 0.24 else 0.0, 0.0, pivot_flip, pivot_flip, "YAW_ESCAPE_CLEAR")
+                        turn_dir = self._choose_pivot_dir(err, eff_left_min, eff_right_min)
+                        return _finalize("TURNAROUND_TO_NORTH", 0.0, self._pivot_cmd(err, forced_dir=turn_dir), pivot_flip, pivot_flip, "turn_north")
+                    self._reset_yaw_stall_window()
+                    wz = max(-1.10, min(1.10, 1.5 * err))
                     vx = RAW_DRIVE_SPEED * 0.72
-                    return _finalize("CROSS_GREEN_BAY", vx, wz, f_turn, r_turn, "cross_bay")
+                    return _finalize("CROSS_GREEN_BAY", vx, wz, 0.05, 0.05, "cross_bay")
 
             if self.turn_subphase == "ALIGN_TO_LANE_B":
                 err = wrap_angle(math.pi - yaw_rad)
@@ -906,10 +1072,28 @@ class NavStateMachine:
                     self.phase = "LANE_B_RETURN"
                     self.turn_subphase = None
                     self.avoid_hold_ticks = 0
+                    self._turn_wall_backoff_ticks = 0
                     self._reset_stall_window()
+                    self._reset_yaw_stall_window()
                 else:
-                    wz = self._pivot_cmd(err if abs(err) < 2.5 else 1.0)
-                    return _finalize("ALIGN_TO_LANE_B", 0.0, wz, f_turn, r_turn, "align_lane_b")
+                    # Never spin nose-first into the north fence: back off first if front is tight & back is clear!
+                    if eff_front < PIVOT_FRONT_CLEAR_M and eff_back > PIVOT_BACK_CLEAR_M and self._turn_wall_backoff_ticks < 10:
+                        self._turn_wall_backoff_ticks += 1
+                        self._reset_yaw_stall_window()
+                        return _finalize("ALIGN_BACK_OFF", RAW_REVERSE_SPEED, 0.0, pivot_flip, pivot_flip, "lidar_backoff")
+                    if eff_front >= PIVOT_FRONT_SAFE_M:
+                        self._turn_wall_backoff_ticks = 0
+                    if self._check_yaw_stall(yaw_rad):
+                        self._enter_yaw_escape(eff_front, eff_back, eff_left_min, eff_right_min)
+                        return _finalize(
+                            "YAW_STALL_ESCAPE_BACK" if not self._yaw_escape_forward else "YAW_STALL_ESCAPE_FWD",
+                            0.0 if (not self._yaw_escape_forward and eff_back <= 0.24) else (RAW_REVERSE_SPEED if not self._yaw_escape_forward else 0.28),
+                            0.0, pivot_flip, pivot_flip, "YAW_ESCAPE_CLEAR"
+                        )
+                    turn_dir = self._choose_pivot_dir(err, eff_left_min, eff_right_min)
+                    max_w = RAW_TURN_BOOST if (eff_front < PIVOT_FRONT_CLEAR_M and eff_back <= PIVOT_BACK_CLEAR_M) else RAW_TURN_ALIGN
+                    wz = self._pivot_cmd(err, max_turn=max_w, forced_dir=turn_dir)
+                    return _finalize("ALIGN_TO_LANE_B", 0.0, wz, pivot_flip, pivot_flip, "align_lane_b")
 
         # 6. Handle Phase 4: RETURN_TO_START (approach Blue bay center marker & stop cleanly)
         if self.phase == "RETURN_TO_START":
@@ -923,43 +1107,63 @@ class NavStateMachine:
                 self.round_complete = True
                 self.target_note = f"done@{self.elapsed_s:.1f}s"
                 self._reset_stall_window()
+                self._reset_yaw_stall_window()
                 return _finalize("ROUND_COMPLETE", 0.0, 0.0, 0.0, 0.0, "complete", apply_att=False)
 
             goal_yaw = math.atan2(dy, dx)
             err = wrap_angle(goal_yaw - yaw_rad)
             if abs(err) > 0.45:
                 self._reset_stall_window()
-                return _finalize("RETURN_TO_START", 0.0, self._pivot_cmd(err, max_turn=RAW_TURN_ALIGN), 0.0, 0.0, "return_align")
-            if eff_front < 0.22:
-                self.avoid_turn_dir = 1.0 if left_avg >= right_avg else -1.0
-                return _finalize("AVOID_WALL", 0.0, self.avoid_turn_dir * RAW_TURN_AVOID, 0.0, 0.0, "return_avoid")
+                if eff_front < PIVOT_FRONT_CLEAR_M and eff_back > PIVOT_BACK_CLEAR_M and self._turn_wall_backoff_ticks < 8:
+                    self._turn_wall_backoff_ticks += 1
+                    self._reset_yaw_stall_window()
+                    return _finalize("RETURN_BACK_OFF", RAW_REVERSE_SPEED, 0.0, pivot_flip, pivot_flip, "lidar_backoff")
+                if eff_front >= PIVOT_FRONT_SAFE_M:
+                    self._turn_wall_backoff_ticks = 0
+                if self._check_yaw_stall(yaw_rad):
+                    self._enter_yaw_escape(eff_front, eff_back, eff_left_min, eff_right_min)
+                    return _finalize("YAW_STALL_ESCAPE_BACK", RAW_REVERSE_SPEED if eff_back > 0.24 else 0.0, 0.0, pivot_flip, pivot_flip, "YAW_ESCAPE_CLEAR")
+                turn_dir = self._choose_pivot_dir(err, eff_left_min, eff_right_min)
+                return _finalize("RETURN_TO_START", 0.0, self._pivot_cmd(err, max_turn=RAW_TURN_ALIGN, forced_dir=turn_dir), pivot_flip, pivot_flip, "return_align")
+            self._reset_yaw_stall_window()
+            if eff_front < 0.24:
+                self.avoid_turn_dir = 1.0 if left_score >= right_score else -1.0
+                vx_av = RAW_REVERSE_SPEED * 0.65 if (eff_front < 0.20 and eff_back > 0.30) else 0.0
+                return _finalize("AVOID_WALL", vx_av, self.avoid_turn_dir * RAW_TURN_AVOID, pivot_flip, pivot_flip, "return_avoid")
             speed_scale = max(0.38, min(0.78, dist / 0.50))
-            wz = max(-0.75, min(0.75, 1.2 * err))
+            wz = max(-0.85, min(0.85, 1.3 * err))
             return _finalize("RETURN_TO_START", RAW_DRIVE_SPEED * speed_scale, wz, 0.0, 0.0, "return_home")
 
-        # 7. Active wall-avoidance hold with hysteresis (no reverse unless bumper-close < 0.20 m!)
+        # 7. Active wall-avoidance hold with hysteresis + yaw-stall detection (only reverse if back is clear!)
         if self.avoid_hold_ticks > 0:
             self.avoid_hold_ticks -= 1
             if eff_front < 0.44 or self.avoid_hold_ticks > 0:
                 self._reset_stall_window()
-                vx = -0.14 if eff_front < 0.20 else 0.0
+                if self._check_yaw_stall(yaw_rad):
+                    self._enter_yaw_escape(eff_front, eff_back, eff_left_min, eff_right_min)
+                    return _finalize("YAW_STALL_ESCAPE_BACK", RAW_REVERSE_SPEED if eff_back > 0.24 else 0.0, 0.0, pivot_flip, pivot_flip, "YAW_ESCAPE_CLEAR")
+                vx = -0.18 if (eff_front < 0.20 and eff_back > 0.30) else 0.0
                 return _finalize(
                     "AVOID_WALL",
                     vx,
                     self.avoid_turn_dir * RAW_TURN_AVOID,
-                    FLIPPER_KISS_GROUND,
-                    FLIPPER_KISS_GROUND,
+                    pivot_flip,
+                    pivot_flip,
                 )
 
         # 8. Stall detection (only during genuine forward drive states in Lane A / Lane B)
-        driving_states = ("EXPLORE_SLAM", "LANE_A_OUTBOUND", "LANE_B_RETURN", "CLIMB_15DEG_RAMP", "CROSS_KRAIL_10CM", "AVOID_PINCH_POINT")
+        driving_states = (
+            "EXPLORE_SLAM", "LANE_A_OUTBOUND", "LANE_B_RETURN",
+            "CLIMB_15DEG_RAMP", "CLIMB_STEEP_RAMP", "CROSS_KRAIL_10CM", "AVOID_PINCH_POINT",
+        )
+        self._reset_yaw_stall_window()
         stalled = self._slip_streak >= self.slip_debounce_ticks and self._forward_ticks >= 6
         if not stalled and self.state in driving_states:
             stalled = self._check_stall(scan_signature, odom_xy)
 
         if stalled:
             self.stuck_count += 1
-            base_dir = 1.0 if left_avg >= right_avg else -1.0
+            base_dir = 1.0 if left_score >= right_score else -1.0
             self.recovery_turn_dir = base_dir if (self.stuck_count % 2 == 1) else -base_dir
             self._slip_streak = 0
             self._reset_stall_window()
@@ -970,7 +1174,7 @@ class NavStateMachine:
                 self.recovery_ticks = 4
                 return _finalize(
                     "STALL_RECOVERY_FLIPPER_PUSH",
-                    RAW_REVERSE_SPEED * 0.55,
+                    0.0 if eff_back <= 0.24 else RAW_REVERSE_SPEED * 0.55,
                     0.0,
                     FLIPPER_PUSH_DOWN,
                     FLIPPER_BRACE_DOWN,
@@ -980,7 +1184,7 @@ class NavStateMachine:
             self.recovery_ticks = 6
             return _finalize(
                 "STALL_RECOVERY_BACK",
-                RAW_REVERSE_SPEED,
+                0.0 if eff_back <= 0.26 else RAW_REVERSE_SPEED,
                 0.0,
                 FLIPPER_KISS_GROUND,
                 FLIPPER_KISS_GROUND,
@@ -989,15 +1193,16 @@ class NavStateMachine:
 
         overhead_close = overhead_bar_m is not None and overhead_bar_m < 0.65
 
-        # 9. Wall collision guard (enter < 0.28 front / < 0.32 cloud; reverse only if < 0.20 m)
+        # 9. Wall collision guard (enter < 0.26 front / < 0.32 cloud; reverse only if bumper-close & back is clear)
         if cloud_front_min < 0.32 or front_min < 0.26:
-            self.avoid_turn_dir = 1.0 if left_avg >= right_avg else -1.0
+            self.avoid_turn_dir = 1.0 if left_score >= right_score else -1.0
             self.avoid_hold_ticks = 7
             self._reset_stall_window()
-            vx = -0.14 if eff_front < 0.20 else 0.0
+            self._reset_yaw_stall_window()
+            vx = -0.18 if (eff_front < 0.20 and eff_back > 0.30) else 0.0
             return _finalize(
                 "AVOID_WALL", vx, self.avoid_turn_dir * RAW_TURN_AVOID,
-                FLIPPER_KISS_GROUND, FLIPPER_KISS_GROUND
+                pivot_flip, pivot_flip
             )
 
         # 10. Red V-pinch obstacle avoidance (gentle forward weave, NO reverse ping-pong)
@@ -1008,7 +1213,7 @@ class NavStateMachine:
             if abs(cx - 0.5 * image_width) > 30.0:
                 turn_dir = -1.0 if cx < 0.5 * image_width else 1.0
             else:
-                turn_dir = 1.0 if left_avg >= right_avg else -1.0
+                turn_dir = 1.0 if left_score >= right_score else -1.0
             return _finalize(
                 "AVOID_PINCH_POINT", RAW_DRIVE_SPEED * 0.45, turn_dir * RAW_TURN_PINCH,
                 0.0, 0.0
@@ -1026,14 +1231,34 @@ class NavStateMachine:
             heading_turn = 0.85 * wrap_angle(target_yaw - yaw_rad)
             lane_state = "LANE_A_OUTBOUND"
 
-        lidar_turn = 0.40 * (left_avg - right_avg)
+        lidar_turn = 0.40 * (left_score - right_score)
 
         # 12. K-Rail crossing: smooth ski angle (+0.22 rad front) & controlled speed (0.72x)
         if nearest_krail_m is not None and nearest_krail_m < 0.55:
             turn_bias = max(-0.35, min(0.35, heading_turn + lidar_turn))
             return _finalize("CROSS_KRAIL_10CM", RAW_DRIVE_SPEED * 0.72, turn_bias, FLIPPER_SKI_UP, FLIPPER_KISS_GROUND)
 
-        # 13. Ramp climb / descent: gentle ski on ascent, level on descent, smooth steering
+        # 13. Steep flipper-challenge ramp (>= 18 deg slope or pitch): active ski approach, traction pull & descent brace
+        if abs(slope_deg) >= PITCH_STEEP_DEG or abs_pitch_deg >= PITCH_STEEP_DEG:
+            turn_bias = max(-0.28, min(0.28, heading_turn + lidar_turn))
+            if slope_deg >= PITCH_STEEP_DEG and pitch_deg > -PITCH_STEEP_DEG:
+                # Approaching steep uphill face -> raise front flippers up as climbing skis!
+                f_nom = FLIPPER_STEEP_SKI_UP
+                r_nom = FLIPPER_KISS_GROUND
+                v_nom = RAW_DRIVE_SPEED * 0.78
+            elif pitch_deg <= -PITCH_STEEP_DEG:
+                # On the steep 27-deg climb -> driven front flippers low to pull, rear braces anti-flip
+                f_nom = FLIPPER_SKI_UP * 0.65
+                r_nom = -0.22
+                v_nom = RAW_DRIVE_SPEED * 0.84
+            else:
+                # Steep crest exit / descent -> controlled front catch & braced descent
+                f_nom = -0.20
+                r_nom = 0.04
+                v_nom = RAW_DRIVE_SPEED * 0.68
+            return _finalize("CLIMB_STEEP_RAMP", v_nom, turn_bias, f_nom, r_nom, "STEEP_FLIPPER_CLIMB")
+
+        # 14. Moderate ramp climb / descent (e.g. 15-deg Lane A ramp): gentle ski on ascent, level on descent
         if abs(slope_deg) > 6.0 or abs_pitch_deg >= PITCH_SUPPORT_DEG:
             turn_bias = max(-0.35, min(0.35, heading_turn + lidar_turn))
             f_nom = FLIPPER_SKI_UP if slope_deg > 6.0 and pitch_deg < PITCH_SUPPORT_DEG else 0.0

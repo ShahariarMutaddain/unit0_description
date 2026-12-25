@@ -246,6 +246,76 @@ class ArenaAndRobotGeometryTest(unittest.TestCase):
         rover_outer_width = 2.0 * (0.1275 + 0.0182)
         self.assertGreater(gap, rover_outer_width + 0.02)
 
+    def test_lane_b_steep_27deg_ridge_is_flush_climbable_and_distinct(self):
+        root = ET.parse(WORLD_PATH).getroot()
+        link = root.find("./world/model[@name='rmrc_2026_arena_structure']/link")
+
+        seq = [
+            "laneB_steep_west_apron_1",
+            "laneB_steep_west_apron_2",
+            "laneB_steep_west_steep",
+            "laneB_steep_west_top_2",
+            "laneB_steep_west_top_1",
+            "laneB_steep_flat_crest",
+            "laneB_steep_east_top_1",
+            "laneB_steep_east_top_2",
+            "laneB_steep_east_steep",
+            "laneB_steep_east_apron_2",
+            "laneB_steep_east_apron_1",
+        ]
+        segs = [_box_top_corners(link, name) for name in seq]
+
+        # Ends sit flush on laneB_floor and goal_green_floor
+        self.assertAlmostEqual(segs[0][0][1], 0.010, delta=0.001)
+        self.assertAlmostEqual(segs[-1][1][1], 0.010, delta=0.001)
+        self.assertAlmostEqual(segs[-1][1][0], 2.400, delta=0.001)
+
+        # Every internal seam is flush within 1 mm and adjacent kink <= 9.5 deg (strictly positive belly clearance)
+        angles = []
+        for i, (lt, rt) in enumerate(segs):
+            ang = math.degrees(math.atan2(rt[1] - lt[1], rt[0] - lt[0]))
+            angles.append(ang)
+            if i > 0:
+                prev_rt = segs[i - 1][1]
+                self.assertAlmostEqual(lt[0], prev_rt[0], delta=0.001)
+                self.assertAlmostEqual(lt[1], prev_rt[1], delta=0.001)
+                kink = abs(ang - angles[i - 1])
+                self.assertLessEqual(kink, 9.5, f"Kink too sharp between {seq[i-1]} and {seq[i]}: {kink:.1f} deg")
+                # Exact under-track belly clearance for wheelbase=0.130, r=0.035, track_half_h=0.028
+                th = math.radians(kink)
+                s = (0.065 - 0.035 * math.sin(th / 2)) / math.cos(th / 2)
+                z_axle = -s * math.sin(th / 2) + 0.035 * math.cos(th / 2)
+                self.assertGreater(z_axle - 0.028, 0.0, f"Belly snag at {seq[i-1]}/{seq[i]}")
+
+        # Steep faces reach 26..28 deg; peak rises >= 0.15 m; flat crest >= wheelbase (0.130 m)
+        max_slope = max(abs(a) for a in angles)
+        self.assertGreaterEqual(max_slope, 26.0)
+        self.assertLessEqual(max_slope, 28.0)
+        crest_lt, crest_rt = segs[seq.index("laneB_steep_flat_crest")]
+        self.assertGreaterEqual(crest_rt[0] - crest_lt[0], 0.130)
+        self.assertGreaterEqual(crest_lt[1] - 0.010, 0.15)
+
+        # Center divider guardrail stays well above the steep crest
+        div_col = link.find("collision[@name='center_lane_divider_col']")
+        div_top = float(div_col.findtext("pose").split()[2]) + 0.5 * float(div_col.findtext("geometry/box/size").split()[2])
+        self.assertGreater(div_top, crest_lt[1] + 0.20)
+
+        # Steep ridge west foot clears Lane B red pinch blocks, which clear K-Rail 1
+        ridge_west = segs[0][0][0]
+        p_col = link.find("collision[@name='laneB_pinch_1_col']")
+        p_cx = float(p_col.findtext("pose").split()[0])
+        p_yaw = float(p_col.findtext("pose").split()[5])
+        psx, psy, _ = [float(v) for v in p_col.findtext("geometry/box/size").split()]
+        p_hx = 0.5 * (abs(psx * math.cos(p_yaw)) + abs(psy * math.sin(p_yaw)))
+        self.assertGreater(ridge_west, p_cx + p_hx + 0.04)
+        _, kr_out_rt = _box_top_corners(link, "laneB_krail_1_out")
+        self.assertGreater(p_cx - p_hx, kr_out_rt[0] + 0.02)
+
+        # Amber steep deck differs visually from normal plywood deck and avoids RED_OBSTACLE hue
+        steep_vis = link.find("visual[@name='laneB_steep_east_steep_vis']/material/diffuse").text
+        ply_vis = link.find("visual[@name='laneB_floor_vis']/material/diffuse").text
+        self.assertNotEqual(steep_vis, ply_vis)
+
 
 if __name__ == "__main__":
     unittest.main()

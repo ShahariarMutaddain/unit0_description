@@ -3,6 +3,8 @@ import unittest
 import numpy as np
 
 from unit0_description.nav_utils import (
+    FLIPPER_PIVOT_LIFT,
+    FLIPPER_STEEP_SKI_UP,
     FLIPPER_TRACK_SEPARATION_M,
     FLIPPER_WHEEL_RADIUS_M,
     LIDAR_HEIGHT_ABOVE_GROUND_M,
@@ -10,6 +12,8 @@ from unit0_description.nav_utils import (
     NavStateMachine,
     RAW_DRIVE_SPEED,
     RAW_MAX_ANGULAR,
+    RAW_TURN_ALIGN_MIN,
+    RAW_TURN_BOOST,
     analyze_terrain_points,
     clamp_drive_command,
     clamp_front_flipper_joint,
@@ -76,6 +80,45 @@ class NavUtilsTest(unittest.TestCase):
         self.assertTrue(np.all(np.abs(walls[:, 0] - 2.0) < 0.05))
         sectors = compute_cloud_sectors(walls)
         self.assertAlmostEqual(sectors["front_min"], 2.0, places=2)
+        self.assertAlmostEqual(sectors["back_min"], 4.0, places=2)
+
+    def test_cloud_sectors_detects_back_wall_clearance(self):
+        pts = []
+        for z_g in np.linspace(0.06, 0.22, 5):
+            for y in np.linspace(-0.18, 0.18, 4):
+                pts.append((-0.42, y, z_g - LIDAR_HEIGHT_ABOVE_GROUND_M))
+        walls = filter_vertical_wall_points(np.asarray(pts, dtype=np.float32))
+        sectors = compute_cloud_sectors(walls)
+        self.assertAlmostEqual(sectors["back_min"], 0.42, places=2)
+        self.assertAlmostEqual(sectors["front_min"], 4.0, places=2)
+
+    def test_steep_27deg_ramp_not_misclassified_as_wall_and_detected_as_steep(self):
+        th = math.radians(27.0)
+        x_foot = 0.35
+        pts = []
+        for h_deg in np.linspace(-25, 25, 41):
+            h = math.radians(h_deg)
+            for v_deg in np.linspace(-25, 15, 16):
+                v = math.radians(v_deg)
+                dx, dy, dz = math.cos(v) * math.cos(h), math.cos(v) * math.sin(h), math.sin(v)
+                denom = math.tan(th) * dx - dz
+                if denom > 0.01:
+                    t = (LIDAR_HEIGHT_ABOVE_GROUND_M + x_foot * math.tan(th)) / denom
+                    x = t * dx
+                    if 0.18 < t < 2.5 and x_foot <= x <= x_foot + 0.65:
+                        pts.append((x, t * dy, t * dz))
+                if dz < -0.01:
+                    t2 = -LIDAR_HEIGHT_ABOVE_GROUND_M / dz
+                    x2 = t2 * dx
+                    if 0.18 < t2 < 2.5 and x2 < x_foot:
+                        pts.append((x2, t2 * dy, t2 * dz))
+        arr = np.asarray(pts, dtype=np.float32)
+        walls = filter_vertical_wall_points(arr)
+        self.assertEqual(walls.shape[0], 0)
+        res = analyze_terrain_points(arr)
+        self.assertAlmostEqual(res["slope_deg"], 27.0, delta=3.5)
+        self.assertIn("STEEP_CLIMB", res["recommended_flippers"])
+        self.assertIsNone(res["overhead_bar_m"])
 
     def test_terrain_analysis_detects_ramp_without_fake_overhead_bar(self):
         pts = []
@@ -290,11 +333,12 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
         dt = 0.10
         duty = 0.40
         phases_seen = []
+        states_seen = set()
         max_x_in_turn = -1.0
         green_det = [{"class": "GREEN_TARGET", "distance_m": 0.55, "bbox_px": [250, 260, 80, 80]}]
 
         for step_idx in range(900):
-            # Simple terrain profile along Lane A & Lane B
+            # Simple terrain profile along Lane A & Lane B (including 27-deg steep ridge in Lane B!)
             slope_deg = 0.0
             pitch_rad = 0.0
             krail_m = None
@@ -313,7 +357,16 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
                 front_d = max(0.25, 1.15 - y) if abs(wrap_angle(yaw - 0.5 * math.pi)) < 0.6 else 0.60
                 max_x_in_turn = max(max_x_in_turn, x)
             elif sm.phase == "LANE_B_RETURN":
-                if 1.95 <= x <= 2.25 or 0.95 <= x <= 1.25:
+                if 1.96 <= x <= 2.40:
+                    slope_deg = 27.0
+                    pitch_rad = math.radians(-27.0)
+                elif 1.82 <= x < 1.96:
+                    slope_deg = 0.0
+                    pitch_rad = 0.0
+                elif 1.38 <= x < 1.82:
+                    slope_deg = -27.0
+                    pitch_rad = math.radians(27.0)
+                elif 0.85 <= x <= 1.15:
                     krail_m = 0.35
                 front_d = max(0.25, x + 0.55)
             else:
@@ -329,6 +382,9 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
                 cloud_front_min=front_d,
                 left_avg=0.40,
                 right_avg=0.40,
+                left_min=0.40,
+                right_min=0.40,
+                back_min=0.80,
                 slope_deg=slope_deg,
                 nearest_krail_m=krail_m,
                 overhead_bar_m=0.55 if (2.1 < x < 2.35 and sm.phase == "LANE_A_OUTBOUND") else None,
@@ -340,6 +396,7 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
                 pitch_rad=pitch_rad,
                 dt=dt,
             )
+            states_seen.add(out["state"])
             if not phases_seen or phases_seen[-1] != out["phase"]:
                 phases_seen.append(out["phase"])
 
@@ -357,6 +414,7 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
                 break
 
         self.assertTrue(sm.round_complete, f"Round did not finish; ended in {sm.phase}/{sm.state} at ({x:.2f},{y:.2f})")
+        self.assertIn("CLIMB_STEEP_RAMP", states_seen)
         self.assertEqual(
             phases_seen,
             ["LANE_A_OUTBOUND", "TURNAROUND_TO_LANE_B", "LANE_B_RETURN", "RETURN_TO_START", "ROUND_COMPLETE"],
@@ -523,6 +581,126 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
         out2 = sm.step(**self._base_kwargs(cloud_front_min=0.36, left_avg=0.2, right_avg=0.8))
         self.assertEqual(out2["state"], "AVOID_WALL")
         self.assertGreater(out2["angular_z"], 0.0)
+
+    def test_align_to_lane_b_backs_away_from_north_fence_then_pivots_strongly(self):
+        # Exact screenshot stuck state: Pose (+2.92, +0.89), facing north (+pi/2), north fence ahead
+        sm = NavStateMachine(enabled=True, yaw_stall_cycles=20)
+        sm.phase = "TURNAROUND_TO_LANE_B"
+        sm.turn_subphase = "ALIGN_TO_LANE_B"
+
+        out_back = sm.step(**self._base_kwargs(
+            pos_x=2.92, pos_y=0.89, yaw_rad=0.5 * math.pi,
+            front_min=0.24, cloud_front_min=0.24,
+            back_min=0.85, left_min=0.55, right_min=0.45,
+        ))
+        self.assertEqual(out_back["state"], "ALIGN_BACK_OFF")
+        self.assertLess(out_back["linear_x"], 0.0)
+        self.assertAlmostEqual(out_back["flipper_front_up"], FLIPPER_PIVOT_LIFT, places=2)
+        self.assertAlmostEqual(out_back["flipper_rear_up"], FLIPPER_PIVOT_LIFT, places=2)
+
+        # Once clear of the north fence (front >= 0.44), pivots strongly west with flippers lifted
+        out_turn = sm.step(**self._base_kwargs(
+            pos_x=2.92, pos_y=0.76, yaw_rad=0.5 * math.pi,
+            front_min=0.46, cloud_front_min=0.46,
+            back_min=0.70, left_min=0.55, right_min=0.45,
+        ))
+        self.assertEqual(out_turn["state"], "ALIGN_TO_LANE_B")
+        self.assertEqual(out_turn["linear_x"], 0.0)
+        self.assertGreaterEqual(abs(out_turn["angular_z"]), RAW_TURN_ALIGN_MIN)
+        _, post_w = clamp_drive_command(0.0, out_turn["angular_z"], 0.40)
+        self.assertGreaterEqual(post_w, 0.85)  # much stronger than old stuck 0.50 rad/s!
+        self.assertAlmostEqual(out_turn["flipper_front_up"], FLIPPER_PIVOT_LIFT, places=2)
+
+        # Completing the turn enters LANE_B_RETURN
+        out_done = sm.step(**self._base_kwargs(
+            pos_x=2.92, pos_y=0.76, yaw_rad=math.pi - 0.08,
+            front_min=1.20, cloud_front_min=1.20,
+            back_min=0.45, left_min=0.40, right_min=0.40,
+        ))
+        self.assertEqual(out_done["phase"], "LANE_B_RETURN")
+        self.assertEqual(out_done["state"], "LANE_B_RETURN")
+
+    def test_yaw_stall_triggers_back_and_boosted_pivot_escape_alternating_direction(self):
+        sm = NavStateMachine(enabled=True, yaw_stall_cycles=8)
+        sm.phase = "TURNAROUND_TO_LANE_B"
+        sm.turn_subphase = "ALIGN_TO_LANE_B"
+
+        # Simulate frozen yaw facing north even with open front clearance
+        states = []
+        escape_dirs = []
+        for _ in range(28):
+            out = sm.step(**self._base_kwargs(
+                pos_x=2.85, pos_y=0.75, yaw_rad=0.5 * math.pi,
+                front_min=0.50, cloud_front_min=0.50,
+                back_min=0.65, left_min=0.60, right_min=0.40,
+            ))
+            states.append(out["state"])
+            if out["state"] == "YAW_STALL_ESCAPE_TURN":
+                escape_dirs.append((out["angular_z"], out["flipper_front_up"]))
+        self.assertIn("YAW_STALL_ESCAPE_BACK", states)
+        self.assertIn("YAW_STALL_ESCAPE_TURN", states)
+        self.assertAlmostEqual(abs(escape_dirs[0][0]), RAW_TURN_BOOST, places=3)
+        self.assertAlmostEqual(escape_dirs[0][1], FLIPPER_PIVOT_LIFT, places=2)
+
+        # Trigger a second consecutive yaw stall and verify direction flips
+        first_sign = 1.0 if escape_dirs[0][0] > 0 else -1.0
+        second_dirs = []
+        for _ in range(30):
+            out = sm.step(**self._base_kwargs(
+                pos_x=2.85, pos_y=0.75, yaw_rad=0.5 * math.pi,
+                front_min=0.50, cloud_front_min=0.50,
+                back_min=0.65, left_min=0.60, right_min=0.40,
+            ))
+            if out["state"] == "YAW_STALL_ESCAPE_TURN":
+                second_dirs.append(1.0 if out["angular_z"] > 0 else -1.0)
+        self.assertTrue(any(s == -first_sign for s in second_dirs))
+
+    def test_tight_front_and_back_pivots_away_from_blocked_side_without_reversing(self):
+        sm = NavStateMachine(enabled=True)
+        sm.phase = "TURNAROUND_TO_LANE_B"
+        sm.turn_subphase = "ALIGN_TO_LANE_B"
+        # Both front and back tight, LEFT blocked (0.20 m), RIGHT open (0.65 m)
+        out = sm.step(**self._base_kwargs(
+            pos_x=2.92, pos_y=0.89, yaw_rad=0.5 * math.pi,
+            front_min=0.28, cloud_front_min=0.28,
+            back_min=0.26, left_min=0.20, right_min=0.65,
+            left_avg=0.25, right_avg=0.70,
+        ))
+        self.assertEqual(out["state"], "ALIGN_TO_LANE_B")
+        self.assertEqual(out["linear_x"], 0.0)
+        self.assertLess(out["angular_z"], 0.0)  # turns RIGHT into open space instead of left into wall!
+        self.assertAlmostEqual(abs(out["angular_z"]), RAW_TURN_BOOST, places=3)
+
+        # Avoid-wall must also NOT reverse when rear is blocked
+        sm2 = NavStateMachine(enabled=True)
+        av = sm2.step(**self._base_kwargs(
+            front_min=0.18, cloud_front_min=0.18, back_min=0.22,
+            left_min=0.22, right_min=0.75, left_avg=0.25, right_avg=0.75,
+        ))
+        self.assertEqual(av["state"], "AVOID_WALL")
+        self.assertEqual(av["linear_x"], 0.0)
+        self.assertLess(av["angular_z"], 0.0)
+
+    def test_steep_ramp_triggers_active_flipper_climbing_and_bracing(self):
+        sm = NavStateMachine(enabled=True)
+        # Approaching steep 27-deg uphill face -> flippers lift high as climbing skis
+        app = sm.step(**self._base_kwargs(pos_x=2.35, pos_y=0.80, yaw_rad=math.pi, slope_deg=27.0, pitch_rad=math.radians(-5.0)))
+        self.assertEqual(app["state"], "CLIMB_STEEP_RAMP")
+        self.assertAlmostEqual(app["flipper_front_up"], FLIPPER_STEEP_SKI_UP, places=2)
+        self.assertGreater(app["linear_x"], 0.0)
+
+        # On the 27-deg steep uphill face -> rear braces down against wheelie, front pulls smoothly
+        up = sm.step(**self._base_kwargs(pos_x=2.15, pos_y=0.80, yaw_rad=math.pi, slope_deg=27.0, pitch_rad=math.radians(-27.0)))
+        self.assertEqual(up["state"], "CLIMB_STEEP_RAMP")
+        self.assertLess(up["flipper_rear_up"], -0.25)
+        self.assertGreater(up["linear_x"], 0.0)
+
+        # On the 27-deg steep downhill descent -> front braces down firmly and slows smoothly
+        down = sm.step(**self._base_kwargs(pos_x=1.60, pos_y=0.80, yaw_rad=math.pi, slope_deg=-27.0, pitch_rad=math.radians(27.0)))
+        self.assertEqual(down["state"], "CLIMB_STEEP_RAMP")
+        self.assertLess(down["flipper_front_up"], -0.25)
+        self.assertGreater(down["linear_x"], 0.0)
+        self.assertLess(down["linear_x"], RAW_DRIVE_SPEED * 0.70)
 
 
 if __name__ == "__main__":

@@ -18,15 +18,17 @@ from pathlib import Path
 OUT_SDF = Path(__file__).resolve().parent.parent / "worlds" / "rmrc_2026_arena.sdf"
 
 COLORS = {
-    "wood":      ("0.72 0.53 0.32 1", "0.68 0.49 0.29 1"),
-    "plywood":   ("0.82 0.69 0.49 1", "0.78 0.65 0.45 1"),
-    "blue_pad":  ("0.10 0.42 0.88 1", "0.10 0.42 0.88 1"),
-    "green_pad": ("0.15 0.62 0.22 1", "0.15 0.62 0.22 1"),
-    "red_obs":   ("0.84 0.12 0.12 1", "0.84 0.12 0.12 1"),
-    "yellow":    ("0.95 0.80 0.12 1", "0.95 0.80 0.12 1"),
-    "target_g":  ("0.12 0.75 0.24 1", "0.12 0.75 0.24 1"),
-    "target_b":  ("0.12 0.45 0.92 1", "0.12 0.45 0.92 1"),
-    "white":     ("0.94 0.94 0.94 1", "0.94 0.94 0.94 1"),
+    "wood":        ("0.72 0.53 0.32 1", "0.68 0.49 0.29 1"),
+    "plywood":     ("0.82 0.69 0.49 1", "0.78 0.65 0.45 1"),
+    "steep_deck":  ("0.90 0.60 0.14 1", "0.86 0.56 0.12 1"),   # Amber (OpenCV H~19, safe from RED_OBSTACLE)
+    "steep_apron": ("0.94 0.74 0.20 1", "0.90 0.70 0.18 1"),   # Golden-yellow transition shoulders (H~22)
+    "blue_pad":    ("0.10 0.42 0.88 1", "0.10 0.42 0.88 1"),
+    "green_pad":   ("0.15 0.62 0.22 1", "0.15 0.62 0.22 1"),
+    "red_obs":     ("0.84 0.12 0.12 1", "0.84 0.12 0.12 1"),
+    "yellow":      ("0.95 0.84 0.12 1", "0.95 0.84 0.12 1"),
+    "target_g":    ("0.12 0.75 0.24 1", "0.12 0.75 0.24 1"),
+    "target_b":    ("0.12 0.45 0.92 1", "0.12 0.45 0.92 1"),
+    "white":       ("0.94 0.94 0.94 1", "0.94 0.94 0.94 1"),
 }
 
 
@@ -75,7 +77,7 @@ def add_cyl(link, name, pose, radius, length, color_key, collision=True):
         ET.SubElement(cc, "length").text = f"{length:.5f}"
 
 
-def add_sloped_deck(link, name, x0, z0, x1, z1, y_center, width_y=0.78, thickness=0.020, color_key="plywood"):
+def add_sloped_deck(link, name, x0, z0, x1, z1, y_center, width_y=0.78, thickness=0.020, color_key="plywood", collision=True):
     """Place a box collision/visual whose TOP surface passes exactly through (x0, z0) and (x1, z1)."""
     dx = x1 - x0
     dz = z1 - z0
@@ -84,7 +86,48 @@ def add_sloped_deck(link, name, x0, z0, x1, z1, y_center, width_y=0.78, thicknes
     # In SDF R_y(pitch), local +Z points along (-dz/L, 0, dx/L), so offset center down along -local_Z.
     cx = 0.5 * (x0 + x1) + 0.5 * thickness * (dz / length)
     cz = 0.5 * (z0 + z1) - 0.5 * thickness * (dx / length)
-    add_box(link, name, (cx, y_center, cz, 0.0, pitch, 0.0), (length, width_y, thickness), color_key)
+    add_box(link, name, (cx, y_center, cz, 0.0, pitch, 0.0), (length, width_y, thickness), color_key, collision=collision)
+
+
+def add_steep_flipper_ridge(link, prefix, x_east_foot, z_base, y_center=0.40, width_y=0.78):
+    """Add a visually distinct 27-deg steep flipper-challenge ridge with smooth 9-deg step shoulders.
+
+    Profile (going East -> West along Lane B return path):
+      0 deg -> +9 -> +18 -> +27 -> +18 -> +9 -> 0 (flat crest, 0.14 m) -> -9 -> -18 -> -27 -> -18 -> -9 -> 0
+    Every seam is flush to < 0.01 mm and every adjacent kink is exactly 9.0 deg, keeping unit_0's
+    under-track belly clearance strictly positive (+2.0 mm on main wheels alone, zero high-centering).
+    """
+    segments = [
+        ("east_apron_1", 0.055,  +9.0, "steep_apron"),
+        ("east_apron_2", 0.055, +18.0, "steep_apron"),
+        ("east_steep",   0.220, +27.0, "steep_deck"),
+        ("east_top_2",   0.055, +18.0, "steep_apron"),
+        ("east_top_1",   0.055,  +9.0, "steep_apron"),
+        ("flat_crest",   0.140,   0.0, "steep_deck"),
+        ("west_top_1",   0.055,  -9.0, "steep_apron"),
+        ("west_top_2",   0.055, -18.0, "steep_apron"),
+        ("west_steep",   0.220, -27.0, "steep_deck"),
+        ("west_apron_2", 0.055, -18.0, "steep_apron"),
+        ("west_apron_1", 0.055,  -9.0, "steep_apron"),
+    ]
+    x = x_east_foot
+    z = z_base
+    for seg_name, dx, slope_deg, color_key in segments:
+        x_next = x - dx
+        z_next = z + dx * math.tan(math.radians(slope_deg))
+        # Ensure left->right point ordering (x0 < x1) so local +Z always points upward.
+        add_sloped_deck(link, f"{prefix}_{seg_name}", x_next, z_next, x, z, y_center, width_y=width_y, thickness=0.020, color_key=color_key)
+        # Visual-only yellow edge warning stripes on both sides of the steep faces & crest
+        if color_key == "steep_deck":
+            stripe_w = 0.036
+            for side, sy in [("s", y_center - 0.5 * width_y + 0.5 * stripe_w), ("n", y_center + 0.5 * width_y - 0.5 * stripe_w)]:
+                add_sloped_deck(
+                    link, f"{prefix}_{seg_name}_stripe_{side}",
+                    x_next, z_next + 0.0015, x, z + 0.0015, sy,
+                    width_y=stripe_w, thickness=0.002, color_key="yellow", collision=False,
+                )
+        x, z = x_next, z_next
+    return x
 
 
 def add_krail_with_ramps(
@@ -296,17 +339,18 @@ def main():
     # Red Negotiate overhead bar over Lane A exit (Z = 0.275 m above floor -> 18.2 cm rover clears underneath!)
     add_box(link, "laneA_negotiate_bar", (2.35, -0.40, 0.275, 0, 0, 0), (0.04, 0.78, 0.035), "red_obs")
 
-    # Lane B (North, Y = 0.00 .. +0.80): Flat + climbable 10 cm K-Rails + Red Pinch Points + Green/Blue targets
+    # Lane B (North, Y = 0.00 .. +0.80): 27-deg Steep Flipper Ridge (x=1.38..2.40) + Red Pinch Points + 10 cm K-Rail
     add_box(link, "laneB_floor", (1.50, 0.40, 0.005, 0, 0, 0), (1.80, 0.78, 0.010), "plywood")
-    add_krail_with_ramps(link, "laneB_krail_1", 0.95, 0.40, floor_top_z, length_y=0.78, height=0.100, top_width=0.12, wedge_len=0.25)
-    add_krail_with_ramps(link, "laneB_krail_2", 1.95, 0.40, floor_top_z, length_y=0.78, height=0.100, top_width=0.12, wedge_len=0.25)
+    add_steep_flipper_ridge(link, "laneB_steep", x_east_foot=2.40, z_base=floor_top_z, y_center=0.40, width_y=0.78)
     # Red Pinch-Point angled V-blocks along Lane B walls (height 0.20 m -> visible to 2D horizontal LiDAR at 0.1815 m)
-    add_box(link, "laneB_pinch_1", (1.45, 0.11, 0.11, 0, 0,  0.55), (0.18, 0.05, 0.20), "red_obs")
-    add_box(link, "laneB_pinch_2", (1.45, 0.69, 0.11, 0, 0, -0.55), (0.18, 0.05, 0.20), "red_obs")
-    # Center divider wall between Lane A and Lane B (height 0.36 m -> top 0.37 m, rises cleanly above
-    # the 0.296 m Lane A crest K-Rail so the rover cannot drive sideways off the ramp into Lane B,
-    # while still intersecting the 2D LiDAR plane at 0.1815 m and 3D wall band [0.04, 0.235] m).
-    add_box(link, "center_lane_divider", (1.50, 0.0, 0.19, 0, 0, 0), (1.80, 0.03, 0.36), "wood")
+    add_box(link, "laneB_pinch_1", (1.22, 0.11, 0.11, 0, 0,  0.55), (0.18, 0.05, 0.20), "red_obs")
+    add_box(link, "laneB_pinch_2", (1.22, 0.69, 0.11, 0, 0, -0.55), (0.18, 0.05, 0.20), "red_obs")
+    # Climbable 10 cm K-Rail at Lane B exit into the Blue bay (x in [0.60, 1.10])
+    add_krail_with_ramps(link, "laneB_krail_1", 0.85, 0.40, floor_top_z, length_y=0.78, height=0.100, top_width=0.10, wedge_len=0.20)
+    # Center divider wall between Lane A and Lane B (height 0.42 m -> top 0.43 m, rises cleanly above
+    # BOTH the 0.296 m Lane A crest K-Rail and the 0.175 m Lane B steep flipper ridge so the rover
+    # cannot drive sideways between lanes, while intersecting 2D LiDAR (0.1815 m) and 3D wall band).
+    add_box(link, "center_lane_divider", (1.50, 0.0, 0.22, 0, 0, 0), (1.80, 0.03, 0.42), "wood")
 
     # LINEAR Green & Blue targets mounted on middle bay walls (for CV detection)
     add_box(link, "green_linear_target", (1.05,  0.75, 0.15, 0, 0, 0), (0.16, 0.03, 0.12), "target_g")
