@@ -154,6 +154,20 @@ Source `/opt/ros/jazzy/setup.bash` and `~/unit0_ws/install/setup.bash` in **each
 
 ---
 
+## Hardware Transition (Real Rover)
+
+Ready to move **`unit_0`** off Gazebo onto real hardware (**Raspberry Pi 5 8GB + ESP32 or Raspberry Pi Pico + 25GA370 motors + IBT-2/BTS7960 drivers + USB camera + LiDAR**)? Three standalone sections live under `hardware/` without modifying any simulation files:
+
+| Section | Contents |
+|---|---|
+| [`hardware/control/`](hardware/control/README.md) | Shared ASCII serial [`PROTOCOL.md`](hardware/control/PROTOCOL.md) (`115200` baud, `±40%` PWM cap, `500 ms` watchdog, optional `*XX` XOR checksum), **ESP32** firmware (`platformio.ini`, `config.h`, `esp32_rover_controller.ino`), and **Raspberry Pi Pico** MicroPython firmware (`config.py`, `protocol_logic.py`, `main.py`) |
+| [`hardware/perception/`](hardware/perception/README.md) | Pure-NumPy **USB/UVC camera** publisher & bench test (`camera/`), exact-HSV **Computer Vision** detector (`cv/`), and **LiDAR** terrain/sector wrapper (`lidar/`) reusing `image_message_utils.py` and `nav_utils.py` |
+| [`hardware/ros2_pi5_esp32/`](hardware/ros2_pi5_esp32/README.md) | Complete **Raspberry Pi 5 (8GB) + ESP32 + ROS 2 Jazzy** build & run guide, Mermaid wiring architecture, udev rules template, `unit0_serial_bridge.py` (supports `--dry-run` and Pico drop-in), and `hardware_bringup.launch.py` |
+
+*(Reminder: existing URDF/CAD models 2 IBT-2 single-channel boards for tracks — add 2 more boards for independent front/rear flipper actuation, and keep flipper angles clearly treated as open-loop until shaft encoders/pots are mounted.)*
+
+---
+
 ## License
 
 Released under the [MIT License](LICENSE).

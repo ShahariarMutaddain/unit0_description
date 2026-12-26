@@ -1,0 +1,21 @@
+# Example udev rules for persistent unit_0 serial device names on Raspberry Pi 5
+#
+# DO NOT copy blindly — find YOUR actual adapter's idVendor, idProduct, and
+# serial number first:
+#   udevadm info -a -n /dev/ttyUSB0 | grep -E 'idVendor|idProduct|serial' | head -n 10
+#   udevadm info -a -n /dev/ttyACM0 | grep -E 'idVendor|idProduct|serial' | head -n 10
+#
+# Copy to /etc/udev/rules.d/99-unit0.rules, edit IDs, then reload:
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#   ls -l /dev/unit0_*
+
+# ESP32 dev board USB-UART bridge (replace XXXX/YYYY/SERIAL with your adapter's values)
+# Common chip IDs (VERIFY with udevadm): CP210x = 10c4:ea60, CH340 = 1a86:7523, FTDI = 0403:6001
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ATTRS{serial}=="REPLACE_WITH_ESP32_SERIAL", MODE="0660", GROUP="dialout", SYMLINK+="unit0_esp32"
+
+# Optional: Raspberry Pi Pico (RP2040 MicroPython USB-CDC, replace SERIAL with your Pico's ID)
+# Common Pico ID (VERIFY with udevadm): 2e8a:0005
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="0005", ATTRS{serial}=="REPLACE_WITH_PICO_SERIAL", MODE="0660", GROUP="dialout", SYMLINK+="unit0_pico"
+
+# USB 2D/3D LiDAR adapter (replace XXXX/YYYY/SERIAL with your LiDAR's adapter values)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ATTRS{serial}=="REPLACE_WITH_LIDAR_SERIAL", MODE="0660", GROUP="dialout", SYMLINK+="unit0_lidar"

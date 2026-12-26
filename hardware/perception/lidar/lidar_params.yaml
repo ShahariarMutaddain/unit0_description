@@ -1,0 +1,26 @@
+# Example LiDAR configuration for unit_0 on Raspberry Pi 5 (ROS 2 Jazzy)
+#
+# Install the ROS 2 driver package matching your physical LiDAR hardware:
+#   - Slamtec RPLIDAR (A1/A2/A3/C1/S1/S2):
+#       `sllidar_ros2` (build from https://github.com/Slamtec/sllidar_ros2)
+#   - LDROBOT LD19 / STL-27L:
+#       `ldlidar_stl_ros2` (build from https://github.com/ldrobotSensorTeam/ldlidar_stl_ros2)
+#
+# Confirm exact parameter names in your installed driver package's own README
+# before launching — parameter names vary across driver versions.
+
+unit0_lidar_common:
+  # Persistent symlink created via hardware/ros2_pi5_esp32/99-unit0.rules.example
+  serial_port: "/dev/unit0_lidar"
+  frame_id: "lidar_scan_frame"
+  # URDF geometry (urdf/unit_0.urdf & nav_utils.py):
+  #   base_link -> lidar_link:       xyz = [0.058, 0.000, 0.146] m
+  #   lidar_link -> lidar_scan_frame: xyz = [0.000, 0.000, 0.0325] m
+  #   Total height above wheel ground plane: 0.1715 m
+  lidar_height_above_ground_m: 0.1715
+
+# Common serial baud rates to verify against your specific LiDAR datasheet:
+#   - RPLIDAR A1 / A2M8: 115200
+#   - RPLIDAR A2M12 / A3 / C1: 256000 or 460800 (check datasheet!)
+#   - LDROBOT LD19: 230400
+#   - Output topic expected by lidar_processor.py: /scan (sensor_msgs/LaserScan)
