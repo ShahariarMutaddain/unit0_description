@@ -1,10 +1,52 @@
-# unit_0 Tracked Flipper Rover (ROS 2 Jazzy / Gazebo Harmonic / RViz2 / SLAM)
+# unit_0 Tracked Flipper Rover (ROS 2 Jazzy / Gazebo Harmonic / SLAM / CV)
 
-Single-command ROS 2 Jazzy + Gazebo Harmonic workflow (plus optional split 5-terminal workflow) for **`unit_0`** in the **RoboCup Rescue (RMRC) 2026C Arena** with **40% PWM motor limiting**, **closed-loop roll/pitch flipper stabilization & recovery**, **OpenCV RGB-D object detection**, **3D LiDAR terrain slope/K-Rail analysis**, **live occupancy-grid SLAM (`/map`)**, **autonomous navigation**, and a **built-in GUI manual control panel**.
+Single-command ROS 2 Jazzy + Gazebo Harmonic simulation workflow (plus an optional 5-terminal split RViz2 workflow) for **`unit_0`**, a low-CoM tracked flipper rover navigating the **RoboCup Rescue (RMRC) 2026C Arena** with full-round autonomy, gravity-leveled 3D LiDAR SLAM, NumPy RGB-D computer vision, 40% PWM motor limiting, and a built-in GUI control panel.
 
 See [RUN_GUIDE.md](RUN_GUIDE.md) for prerequisites, workspace setup, topic checks, and troubleshooting.
 
+---
+
+## Visual Gallery
+
+### Generated from Current `main` (`0474a3a` — code/arena identical to `2d2a2be`)
+
+![RMRC 2026C arena top-down plan, Lane A and Lane B side elevation profiles, and 4-phase autonomous route](docs/images/rmrc_2026_arena_layout.png)
+
+*Generated directly from `worlds/rmrc_2026_arena.sdf` on current `main`. Shows the 4.00 × 1.60 m arena, Blue Start/End bay, Lane A 15° gable with flush crest K-Rail (`z = 0.296 m`), Green turnaround bay (`0.753 m` corridor), Lane B 27° steep amber flipper ridge (`x = 1.38..2.40 m`, crest `z = 0.175 m`, 9° transition shoulders), `center_lane_divider` (`0.42 m` wall, `0.43 m` top), overhead red negotiate bars (`z = 0.275 m`), and the 4-phase autonomous route.*
+
+![unit_0 Control Panel preview rendered directly from control_panel_node.render_panel showing CLIMB_STEEP_RAMP](docs/images/control_panel_preview.png)
+
+*Rendered directly from `unit0_description.control_panel_node.render_panel(...)` with representative synthetic `CLIMB_STEEP_RAMP` telemetry (`LANE_B_RETURN`, `+24.5°` pitch, `steep_climb` flipper posture, `PWM=40%`).*
+
+### Live Gazebo Harmonic Screenshots (Prior Test Runs)
+
+> **Note:** These two live screenshots were captured on prior test runs **before** commit `2d2a2be` added the Lane B 27° steep amber flipper ridge and LiDAR-aware turnaround/yaw-stall pivot recovery. The arena geometry and navigation visuals shown in them therefore show the earlier flat-east Lane B deck.
+
+![Live Gazebo Harmonic simulation with unit_0 LiDAR SLAM map and unit_0 Control Panel](docs/images/gazebo_slam_dashboard.png)
+
+*Live Gazebo Harmonic run (pre-`2d2a2be`) showing the `unit_0 LiDAR SLAM Map` OpenCV window, 3D arena viewport, docked RGB-D & annotated Computer Vision feeds, and the `unit_0 Control Panel` during `ALIGN_TO_LANE_B` (cropped cleanly to the simulation windows).*
+
+![Live Gazebo Harmonic turnaround view with docked RGB-D and Computer Vision panels and Control Panel](docs/images/gazebo_turnaround_cv.png)
+
+*Live Gazebo Harmonic run (pre-`2d2a2be`) showing `unit_0` inside the Green turnaround bay during `GOAL_GREEN_SCAN`, with overhead bar / target bounding-box overlay in the docked `unit_0 Computer Vision` panel.*
+
+---
+
+## Highlights (`unit_0` on Current `main`)
+
+- **Low-CoM 6.9 kg Gazebo Rover (`urdf/unit_0_gazebo.urdf`):** Rebalanced from the Fusion export default to a realistic `6.9 kg` (`6.925 kg`) low-CoM distribution (`0.048 m` above ground) with damped contacts, anisotropic wheel friction (`mu1=1.6, mu2=0.85`), and non-rotating track/arm housings inset inside the wheels.
+- **Synchronized 12-Wheel Drivetrain:** Drives 4 main wheels (`r = 0.035 m`) via `DiffDrive` (`0.65 m/s²`, `1.20 rad/s`, `2.80 rad/s²`) and all 8 driven flipper wheels (`r = 0.0245 m`) via velocity-mode `JointController` plugins (`/flipper_wheels_left/cmd_vel`, `/flipper_wheels_right/cmd_vel`). `pwm_limiter_node.py` matches flipper linear surface speed to the main tracks under a 40% PWM cap (`0.289 m/s` max linear, `1.20 rad/s` max angular).
+- **27° Steep Flipper-Challenge Ridge (`worlds/rmrc_2026_arena.sdf`):** Amber/yellow Lane B ridge (`x = 1.38..2.40 m`, crest `z = 0.175 m`, `0.14 m` flat crest, 3-step `9°` transition shoulders) with flush `< 1 mm` seams and positive belly clearance, paired with a raised `0.42 m` (`0.43 m` top) `center_lane_divider` guardrail and `0.753 m` turnaround corridor.
+- **360° LiDAR-Aware Pivoting & Yaw-Stall Recovery:** Pure-pivot states fuse full 360° clearances, back away when front clearance drops below `0.36 m`, lift flippers (`+0.28 rad`) on flat ground to cut lateral scrub drag, pivot at `0.66–0.94 rad/s` post-PWM (`1.18 rad/s` escape burst), and trigger automatic `YAW_STALL_ESCAPE_BACK` → `YAW_STALL_ESCAPE_TURN` recovery if yaw stalls.
+- **4-Phase Full-Round Autonomy (`autonomous_nav_node.py`):** Deterministic outbound → turnaround → steep-ridge return → start-bay finish loop with slope-aware flipper stabilization (`CLIMB_STEEP_RAMP` past `18°`, `ANTI_TIP_BRACE` / `TIP_RECOVERY_FLIPPERS` on steep roll/pitch).
+- **Gravity-Leveled 3D LiDAR SLAM (`lidar_slam_mapper.py`, `lidar_terrain_node.py`):** Levels 3D point clouds with `/odom` roll/pitch so ramps and the 27° ridge are not misclassified as vertical walls, then runs correlative 2D scan-to-map alignment with debounced slip detection.
+- **NumPy RGB-D Computer Vision (`vision_detector_node.py`):** Decodes/encodes tightly packed `rgb8` `Image` messages directly in NumPy (no `cv_bridge` dependency) for compatibility with Gazebo Harmonic's `gz-gui8` `ImageDisplay` panel.
+- **Zero-Extra-Dependency Dashboard (`control_panel_node.py`):** Built-in OpenCV GUI launched alongside Gazebo with clickable buttons, keyboard bindings, live roll/pitch bars, flipper schematic, and Auto/Manual sync.
+
+---
+
 ## Update & Build
+
 ```bash
 source /opt/ros/jazzy/setup.bash
 cd ~/unit0_ws/src/unit0_description && git pull --ff-only
@@ -14,11 +56,13 @@ colcon build --base-paths src --packages-select unit0_description
 source install/setup.bash
 ```
 
-`--base-paths src` keeps colcon discovery scoped to the workspace source tree. If a duplicate-package error remains, run `colcon list --base-paths src` and keep only one `unit0_description` package under `src`; restricting the search path cannot resolve two actual copies inside that tree.
+`--base-paths src` keeps `colcon` discovery scoped to the workspace source tree. If a duplicate-package error remains, run `colcon list --base-paths src` and keep only one copy of `unit0_description` under `src`.
+
+---
 
 ## Quick Start (Single Terminal, Single Command)
 
-Everything — Gazebo Harmonic, bridge, 40% PWM limiter, RGB-D vision, 3D LiDAR terrain & SLAM, autonomous navigation with anti-tip flipper recovery, **and the GUI manual control panel** — starts with one line:
+Everything — Gazebo Harmonic, `ros_gz_bridge`, 40% PWM limiter, RGB-D vision detector, 3D LiDAR terrain & SLAM mapper, 4-phase autonomous navigation, **and the GUI `unit_0 Control Panel`** — launches with one command:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -26,41 +70,90 @@ source ~/unit0_ws/install/setup.bash
 ros2 launch unit0_description gazebo_only_cv_slam.launch.py
 ```
 
-Optional launch arguments: `auto_start:=false` (start in manual mode), `pwm_duty:=0.40`, `enable_manual_control:=false` (headless).
+### Launch Arguments
 
-Controls in the **`unit_0 Control Panel`** window (clickable buttons or focus window for keys): `W/S` Forward/Back (`0.289 m/s`, overrides Auto OFF), `A/D` Pivot Left/Right (`1.20 rad/s`), `I/K` Front Flippers UP/DOWN, `U/J` Rear Flippers UP/DOWN, **`N`** Toggle Auto ON/OFF, `Space` Stop, `R` Reset flippers, `Q`/Esc/Close safely closes the panel without stopping Gazebo.
+| Argument | Default | Description |
+|---|---|---|
+| `auto_start` | `true` | Start 4-phase autonomy immediately (`false` starts in manual mode) |
+| `pwm_duty` | `0.40` | Motor PWM duty ratio (`0.40` = 40% PWM, `0.289 m/s` max linear, `1.20 rad/s` max angular) |
+| `enable_manual_control` | `true` | Open the built-in `unit_0 Control Panel` GUI (`false` for headless runs) |
 
-## Alternative: 5-Terminal Split Launch Workflow
+### Controls (`unit_0 Control Panel`)
 
-### Terminal 1 — RViz2 (Robot Model + Gears + Live SLAM Map + CV Feed + LiDAR)
-```bash
-source ~/unit0_ws/install/setup.bash
-ros2 launch unit0_description t1_rviz.launch.py
-```
+Click any button directly, or focus the **`unit_0 Control Panel`** window for keyboard shortcuts (drive commands override Auto OFF):
 
-### Terminal 2 — Gazebo Harmonic (RMRC 2026C Arena + `unit_0` Spawn + Sensor Bridge + 40% PWM)
-```bash
-source ~/unit0_ws/install/setup.bash
-ros2 launch unit0_description t2_gazebo.launch.py
-```
+| Key / Button | Action |
+|---|---|
+| `W` / `S` | Forward / backward (`0.289 m/s` capped at 40% PWM); switches Auto OFF |
+| `A` / `D` | Pivot left / right (`1.20 rad/s` capped at 40% PWM); switches Auto OFF |
+| `I` / `K` | Front flippers UP / DOWN (`+UP` / `-DOWN`) |
+| `U` / `J` | Rear flippers UP / DOWN (`+UP` / `-DOWN`) |
+| `N` | Toggle autonomous navigation ON / OFF |
+| `Space` (`STOP`) | Stop tracks and switch to manual mode |
+| `R` (`RESET FLIPPERS`) | Reset flippers to neutral (`0.0 rad`); in Auto after `ROUND_COMPLETE`, arms a new round |
+| `Q` / `Esc` / Close | Close the control panel safely without stopping Gazebo |
 
-### Terminal 3 — Control (40% PWM Manual Teleop & Auto-SLAM Toggle)
-```bash
-source ~/unit0_ws/install/setup.bash
-ros2 run unit0_description teleop_panel.py
-```
-Keys: `W/S` Forward/Back (`40%` PWM, `0.289 m/s`), `A/D` Pivot Left/Right, `I/K` Front Flippers UP/DOWN, `U/J` Rear Flippers UP/DOWN, **`N`** Toggle Autonomous SLAM ON/OFF, `Space` Stop, `R` Reset flippers, `Q` Quit.
+---
 
-### Terminal 4 — Computer Vision + LiDAR Terrain + SLAM Mapping + Autonomous Navigation
-```bash
-source ~/unit0_ws/install/setup.bash
-ros2 launch unit0_description t4_perception_slam_auto.launch.py
-```
-*(Set `auto_start:=false` to inspect vision/mapping before enabling auto drive with `N` in Terminal 3.)*
+## 4-Phase Autonomy Summary
 
-### Terminal 5 — Serial Monitor (Live Gazebo Telemetry & Motor PWM %)
-```bash
-source ~/unit0_ws/install/setup.bash
-ros2 run unit0_description serial_monitor_node.py
-```
-Displays live Gazebo sim time, 3D pose `(x, y, z, yaw)`, signed Left/Right **PWM %** & RPM (`±40%` max, `4.8 V`), flipper angles, LiDAR slope/step/overhead status, SLAM map progress, autonomous state, and CV object detections.
+| Phase | Arena Segment | Key Behavior |
+|---|---|---|
+| 1. `LANE_A_OUTBOUND` | Blue start bay → Lane A (+X) → Green bay | Crosses +15°/−15° ramp gable and flush crest K-Rail (`z = 0.296 m`) under red negotiate bars (`z = 0.275 m`) with ski/kiss flipper posture |
+| 2. `TURNAROUND_TO_LANE_B` | Green turnaround bay (`0.753 m` corridor) | 360° LiDAR-aware pivoting with flat-ground flipper lift (`+0.28 rad`) and automatic yaw-stall escape (`YAW_STALL_ESCAPE_BACK/TURN`) |
+| 3. `LANE_B_RETURN` | Green bay → Lane B (−X) → Blue bay | Climbs the 27° steep amber ridge (`CLIMB_STEEP_RAMP`), weaves the Red V-Pinch, and crosses the 10 cm exit K-Rail |
+| 4. `RETURN_TO_START` | Lane B exit → Blue bay `(0, 0)` | Centers on the start/end bay yellow marker and transitions to `ROUND_COMPLETE` |
+
+---
+
+## Key ROS 2 & Gazebo Topics (Combined Launch)
+
+| Topic | Type | Role |
+|---|---|---|
+| `/cmd_vel_raw` → `/cmd_vel` | `geometry_msgs/Twist` | Raw command (nav/panel) → 40% PWM-capped `DiffDrive` command |
+| `/flipper_front/cmd_pos`, `/flipper_rear/cmd_pos` | `std_msgs/Float64` | Front/rear flipper joint position targets |
+| `/flipper_wheels_left/cmd_vel`, `/flipper_wheels_right/cmd_vel` | `std_msgs/Float64` | Velocity-matched flipper wheel speeds (8 driven wheels) |
+| `/odom` | `nav_msgs/Odometry` | Gazebo rover odometry & attitude used for 3D cloud leveling |
+| `/gz/joint_states` | `sensor_msgs/JointState` | Live wheel & flipper joint states |
+| `/lidar`, `/lidar/points` | `LaserScan`, `PointCloud2` | 2D scan & 3D cloud (split launch remaps `/lidar` → `/lidar/scan`) |
+| `/depth_camera/image`, `/depth_camera/depth_image` | `sensor_msgs/Image` | Raw RGB-D feeds (split launch remaps RGB → `/depth_camera/image_raw`) |
+| `/vision/annotated_image` | `sensor_msgs/Image` | Tightly packed `rgb8` detector overlay bridged back to Gazebo `ImageDisplay` |
+| `/vision/detections`, `/terrain/status` | `std_msgs/String` | Detected objects & gravity-leveled slope/obstacle diagnostics |
+| `/map`, `/slam/status` | `OccupancyGrid`, `std_msgs/String` | Live SLAM occupancy grid & debounced slip status |
+| `/auto/status`, `/motor/pwm_status` | `std_msgs/String` | Autonomous phase/state JSON & signed PWM/RPM telemetry |
+| `/unit0/auto_enable`, `/unit0/reset` | `Bool`, `Empty` | Auto mode toggle & flipper/round reset |
+
+---
+
+## Alternative: 5-Terminal Split Workflow
+
+Source `/opt/ros/jazzy/setup.bash` and `~/unit0_ws/install/setup.bash` in **each** terminal:
+
+1. **Terminal 1 — RViz2 (Robot Model + Gears + Live SLAM Map + CV Feed + LiDAR):**
+   ```bash
+   ros2 launch unit0_description t1_rviz.launch.py
+   ```
+2. **Terminal 2 — Gazebo Harmonic (Arena + `unit_0` + Bridge + 40% PWM):**
+   ```bash
+   ros2 launch unit0_description t2_gazebo.launch.py
+   ```
+3. **Terminal 3 — CLI Keyboard Teleop:**
+   ```bash
+   ros2 run unit0_description teleop_panel.py
+   ```
+4. **Terminal 4 — CV + LiDAR Terrain + SLAM + Autonomy** *(add `auto_start:=false` to inspect first)*:
+   ```bash
+   ros2 launch unit0_description t4_perception_slam_auto.launch.py
+   ```
+5. **Terminal 5 — Serial Monitor (Live Gazebo Telemetry & Motor PWM %):**
+   ```bash
+   ros2 run unit0_description serial_monitor_node.py
+   ```
+
+*(Do not run the combined launch at the same time as the split workflow.)*
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
