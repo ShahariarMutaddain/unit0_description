@@ -113,6 +113,9 @@ class ControlPanelState:
         self.round_complete = False
         self.elapsed_s = 0.0
         self.stab_mode = "nominal"
+        self.flipper_mode = "LEVEL"
+        self.cv_action = "none"
+        self.terrain_slope_deg = 0.0
         self.pwm_text = "PWM=40%"
         self.roll_deg = 0.0
         self.pitch_deg = 0.0

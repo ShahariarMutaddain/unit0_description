@@ -223,6 +223,16 @@ class PerceptionHelpersTest(unittest.TestCase):
         self.assertIn("GREEN_TARGET", labels)
         self.assertIn("BLUE_TARGET", labels)
         self.assertEqual(vis.shape, canvas.shape)
+        for d in dets:
+            self.assertIn("cx_norm", d)
+            self.assertIn("cy_norm", d)
+
+        # Wide thin horizontal red bar in upper frame classifies as RED_OVERHEAD_BAR (not floor obstacle)
+        bar_canvas = np.full((480, 640, 3), 240, dtype=np.uint8)
+        cv2.rectangle(bar_canvas, (0, 80), (639, 112), (0, 0, 220), -1)
+        _, bar_dets = cv_mod.detect_arena_objects(bar_canvas)
+        self.assertIn("RED_OVERHEAD_BAR", {d["class"] for d in bar_dets})
+        self.assertNotIn("RED_OBSTACLE", {d["class"] for d in bar_dets})
 
     def test_laserscan_to_sectors_computes_clearances(self):
         n = 360

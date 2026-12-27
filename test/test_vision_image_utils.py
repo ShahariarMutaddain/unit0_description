@@ -8,6 +8,7 @@ from unit0_description.image_message_utils import (
     decode_image_to_bgr,
     fill_bgr8_image_message,
     fill_rgb8_image_message,
+    is_overhead_red_bbox,
 )
 
 
@@ -68,6 +69,16 @@ class ImageMessageSerializationTest(unittest.TestCase):
         depth_u = np.array([[500, 1250], [2000, 3500]], dtype=np.uint16)
         msg_u = SimpleNamespace(height=2, width=2, step=4, encoding="16UC1", is_bigendian=0, data=depth_u.tobytes())
         np.testing.assert_array_equal(decode_depth_image(msg_u), depth_u)
+
+    def test_is_overhead_red_bbox_distinguishes_bar_from_pinch_block(self):
+        # Overhead bar on flat deck (d=0.55 m): full-width thin horizontal red strip in upper frame
+        self.assertTrue(is_overhead_red_bbox(0, 78, 640, 30, 640, 480))
+        # Overhead bar seen while pitched uphill 15 deg (center shifts down to ~238 px, still very wide/thin!)
+        self.assertTrue(is_overhead_red_bbox(40, 227, 560, 24, 640, 480))
+        # Tall narrow floor V-pinch block (aspect ~0.4) must NOT classify as overhead bar
+        self.assertFalse(is_overhead_red_bbox(80, 147, 67, 166, 640, 480))
+        # Square test obstacle (100x100) must NOT classify as overhead bar
+        self.assertFalse(is_overhead_red_bbox(40, 120, 100, 100, 640, 480))
 
 
 if __name__ == "__main__":

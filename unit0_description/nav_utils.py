@@ -47,16 +47,25 @@ PITCH_STEEP_DEG = 18.0
 PITCH_CRITICAL_DEG = 32.0
 
 # Flipper posture presets in user convention (+ = tips UP, - = tips DOWN against ground).
-# Verified against unit_0_gazebo.urdf (pivot z=0.042, wheel bottom z=0.007, track box half-h=0.0245, L=0.0987):
-#   +0.34 rad (+19.5 deg): tips UP ~52 mm above ground (steep-ramp climbing ski)
+# Verified against unit_0_gazebo.urdf (pivot z=0.042, wheel bottom z=0.007, track box half-h=0.017,
+# L=0.098736 m, driven flipper wheel R=0.0245 m, deck z=0.010 m, overhead bar bottom z=0.2575 m):
+#   +0.60 rad (+34.4 deg): front UP climb / rear UP descent (matches user screenshot cmd +0.60;
+#                          outer wheel top z=0.1252 m on flat -> +132.3 mm under overhead bars!)
+#   -0.65 rad (-37.2 deg): rear DOWN climb / front DOWN descent (matches user screenshot cmd -0.65)
+#   +0.34 rad (+19.5 deg): overhead-bar capped front UP (+156 mm clearance flat under z=0.2575 m)
 #   +0.28 rad (+16.0 deg): tips UP ~46 mm above ground (flat pure-pivot lift -> cuts lateral scrub!)
-#   +0.22 rad (+12.6 deg): tips UP ~34 mm above ground (smooth climbing ski, clears steps without vaulting)
+#   +0.22 rad (+12.6 deg): tips UP ~34 mm above ground (gentle step/ski base)
 #    0.00 rad (  0.0 deg): bottom sits 10.5 mm above ground (clean travel, zero drag)
 #   -0.10 rad ( -5.7 deg): bottom kisses the wheel ground plane (~0 mm below -> all 4 drive wheels stay planted!)
 #   -0.14 rad ( -8.0 deg): light ground touch (~5 mm below wheel plane)
 #   -0.32 rad (-18.3 deg): firm outrigger brace (~19 mm below wheels at y=±0.1275 m)
 #   -0.46 rad (-26.4 deg): moderate push-off (~31 mm below wheels) for stuck/tip recovery without catapulting
-FLIPPER_STEEP_SKI_UP = 0.34
+FLIPPER_STEEP_CLIMB_FRONT_UP = 0.60
+FLIPPER_STEEP_CLIMB_REAR_DOWN = -0.65
+FLIPPER_STEEP_DESCEND_FRONT_DOWN = -0.65
+FLIPPER_STEEP_DESCEND_REAR_UP = 0.60
+FLIPPER_STEEP_SKI_UP = 0.60
+FLIPPER_OVERHEAD_CAP_UP = 0.34
 FLIPPER_PIVOT_LIFT = 0.28
 FLIPPER_SKI_UP = 0.22
 FLIPPER_KISS_GROUND = -0.10
@@ -64,6 +73,7 @@ FLIPPER_TOUCH_DOWN = -0.14
 FLIPPER_BRACE_DOWN = -0.32
 FLIPPER_PUSH_DOWN = -0.46
 FLIPPER_RECOVERY_RETRACT = -0.12
+OVERHEAD_CAP_DIST_M = 0.60
 
 # LiDAR clearance margins for pivoting & backing (sensor sits at x=+0.058 m in base_footprint;
 # front flipper tips reach +0.188 m -> +0.130 m ahead of LiDAR; rear tips reach -0.246 m behind LiDAR).
@@ -153,6 +163,112 @@ def compute_flipper_wheel_velocities(linear_x: float, angular_z: float):
     return w_l, w_r
 
 
+def _is_overhead_red_det(det, image_width: float = 640.0, image_height: float = 480.0) -> bool:
+    """Return True when a vision detection represents an overhead red Negotiate bar."""
+    cls = det.get("class")
+    if cls == "RED_OVERHEAD_BAR":
+        return True
+    if cls != "RED_OBSTACLE":
+        return False
+    bbox = det.get("bbox_px")
+    if not bbox or len(bbox) != 4:
+        return False
+    bx, by, bw, bh = [float(v) for v in bbox]
+    iw = max(1.0, float(image_width))
+    ih = max(1.0, float(image_height))
+    aspect = bw / max(1.0, bh)
+    h_frac = bh / ih
+    w_frac = bw / iw
+    cy_frac = (by + 0.5 * bh) / ih
+    bottom_frac = (by + bh) / ih
+    if aspect >= 2.8 and h_frac <= 0.22 and cy_frac <= 0.60:
+        return True
+    if bottom_frac <= 0.42 and h_frac <= 0.18 and w_frac >= 0.25:
+        return True
+    # Legacy vertical-center fallback (upper 48% of frame)
+    if cy_frac <= 0.48:
+        return True
+    return False
+
+
+def compute_climb_flipper_pose(
+    slope_deg: float,
+    pitch_rad: float,
+    overhead_dist_m=None,
+    krail_dist_m=None,
+    descent_ahead: bool = False,
+    ascent_ahead: bool = False,
+):
+    """Compute exact opposite climb-up / climb-down flipper posture.
+
+    User rule (matches unit_0 Control Panel reference: Front +34.0d / Rear -35.3d):
+      - Climbing UP  : Front flippers UP (+0.26..+0.60 rad), Rear flippers DOWN (-0.26..-0.65 rad)
+      - Climbing DOWN: Front flippers DOWN (-0.26..-0.65 rad), Rear flippers UP (+0.26..+0.60 rad)
+      - Flat pre-approach keeps the ground-pushing end lighter so main wheels stay planted
+        before hitting the slope transition, then ramps smoothly into full opposite posture.
+      - Low overhead bar (< 0.60 m ahead) caps positive front_up at +0.34 rad for extra headroom.
+
+    Returns (front_up, rear_up, flipper_mode).
+    """
+    imu_climb_deg = -math.degrees(pitch_rad)  # >0 nose UP (ascending), <0 nose DOWN (descending)
+    sl = float(slope_deg or 0.0)
+    krail_close = krail_dist_m is not None and float(krail_dist_m) < 0.55
+    overhead_close = overhead_dist_m is not None and float(overhead_dist_m) < OVERHEAD_CAP_DIST_M
+
+    def _ramp_t(angle_mag_deg: float) -> float:
+        return max(0.0, min(1.0, (float(angle_mag_deg) - 6.0) / 21.0))  # 6 deg -> 0.0, 27 deg -> 1.0
+
+    front_up = 0.0
+    rear_up = 0.0
+    mode = "LEVEL"
+
+    if imu_climb_deg >= PITCH_SUPPORT_DEG:
+        # Actively ascending: Front UP, Rear DOWN (scaled smoothly up to +0.60 / -0.65 rad at 27 deg)
+        mag = max(imu_climb_deg, sl if sl > 0.0 else 0.0)
+        s = _ramp_t(mag)
+        front_up = min(0.62, 0.26 + 0.34 * s)
+        rear_up = max(-0.65, -(0.26 + 0.39 * s))
+        mode = "CLIMB_UP"
+    elif imu_climb_deg <= -PITCH_SUPPORT_DEG:
+        # Actively descending: EXACT OPPOSITE — Front DOWN, Rear UP
+        mag = max(-imu_climb_deg, -sl if sl < 0.0 else 0.0)
+        s = _ramp_t(mag)
+        front_up = max(-0.65, -(0.26 + 0.39 * s))
+        rear_up = min(0.62, 0.26 + 0.34 * s)
+        mode = "DESCEND_OPPOSITE"
+    elif sl > 6.0 or ascent_ahead:
+        # Flat pre-approach to ascending slope: Front pre-lifts UP; Rear stays lighter to avoid vaulting
+        mag = max(sl, 12.0 if ascent_ahead else sl)
+        s = _ramp_t(mag)
+        front_up = min(0.60, 0.24 + 0.36 * s)
+        rear_up = max(-0.22, -0.10 - 0.12 * s)
+        mode = "CLIMB_UP_PRE"
+    elif sl < -6.0 or descent_ahead:
+        # Flat crest pre-approach to descending slope: Front dips gently DOWN; Rear pre-lifts UP
+        mag = max(-sl, 12.0 if descent_ahead else -sl)
+        s = _ramp_t(mag)
+        front_up = max(-0.40, -0.16 - 0.24 * s)
+        rear_up = min(0.48, 0.20 + 0.28 * s)
+        mode = "DESCEND_PRE"
+
+    if krail_close and mode not in ("DESCEND_OPPOSITE", "DESCEND_PRE"):
+        if mode == "LEVEL":
+            front_up = 0.38
+            rear_up = -0.14
+            mode = "KRAIL_CLIMB_UP"
+        else:
+            front_up = max(front_up, 0.38)
+            rear_up = min(rear_up, -0.14)
+    elif krail_close and mode in ("DESCEND_OPPOSITE", "DESCEND_PRE"):
+        mode = "KRAIL_DESCEND_OPP"
+
+    if overhead_close and front_up > FLIPPER_OVERHEAD_CAP_UP:
+        front_up = FLIPPER_OVERHEAD_CAP_UP
+        mode = "CLIMB_UP_OVERHEAD_CAP"
+
+    return float(front_up), float(rear_up), mode
+
+
 def compute_attitude_stabilization(
     roll_rad: float,
     pitch_rad: float,
@@ -160,6 +276,7 @@ def compute_attitude_stabilization(
     angular_z: float,
     front_up: float,
     rear_up: float,
+    overhead_bar_m=None,
 ):
     """Apply smooth closed-loop roll/pitch flipper support and anti-tip velocity damping.
 
@@ -169,9 +286,10 @@ def compute_attitude_stabilization(
       - pitch_rad < 0: nose (+X) tilts up (uphill / wheelie).
       - flipper_*_up > 0: tips UP; flipper_*_up < 0: tips DOWN into the floor/ramp to brace.
 
-    On normal 15-deg ramps (|pitch| <= 20 deg), flippers stay close to the wheel plane
-    so all 4 driven wheels keep traction instead of being levered off the deck or vaulted
-    over crests. Deeper bracing engages progressively past 20 deg pitch or 16 deg roll.
+    Pitch support preserves the exact opposite climb-up / climb-down rule:
+      - Ascending  (pitch_deg <= -8): Front UP (+0.26..+0.60 rad), Rear DOWN (-0.26..-0.65 rad).
+      - Descending (pitch_deg >= +8): Front DOWN (-0.26..-0.65 rad), Rear UP (+0.26..+0.60 rad).
+    Roll anti-tip bracing overrides pitch posture when lateral tilt exceeds 16 deg.
 
     Returns (linear_x, angular_z, front_up, rear_up, mode_tag).
     """
@@ -179,45 +297,34 @@ def compute_attitude_stabilization(
     pitch_deg = math.degrees(pitch_rad)
     abs_pitch_deg = abs(pitch_deg)
     mode = None
+    overhead_close = overhead_bar_m is not None and float(overhead_bar_m) < OVERHEAD_CAP_DIST_M
 
-    # 1. Pitch support on slopes / crests (smooth, wheel-keeping bracing)
+    # 1. Pitch support on slopes / crests (preserves exact opposite climb-up / climb-down rule!)
     if pitch_deg <= -PITCH_SUPPORT_DEG:
-        if abs_pitch_deg <= PITCH_STEEP_DEG:
-            # Normal uphill climb (e.g. 15-deg ramp): kiss rear ground lightly to prevent wheelie
-            # without levering rear drive wheels off the deck; keep front up as climbing ski.
-            t = (abs_pitch_deg - PITCH_SUPPORT_DEG) / max(1.0, PITCH_STEEP_DEG - PITCH_SUPPORT_DEG)
-            rear_target = FLIPPER_KISS_GROUND - 0.08 * t      # -0.10 .. -0.18 rad
-            front_cap = 0.26 - 0.06 * t                       # +0.26 .. +0.20 rad (smooth ski!)
-        else:
-            # Steep climb / near-wheelie (>18 deg, e.g. 27-deg steep ridge): deploy rear as
-            # anti-flip tail brace and keep front low enough to pull with driven flipper wheels.
+        s = max(0.0, min(1.0, (abs_pitch_deg - 6.0) / 21.0))
+        front_min = 0.26 + 0.34 * s                      # +0.26 .. +0.60 rad (15d: +0.41, 27d: +0.60)
+        front_cap = FLIPPER_OVERHEAD_CAP_UP if overhead_close else 0.62
+        rear_target = max(-0.65, -(0.26 + 0.39 * s))     # -0.26 .. -0.65 rad (15d: -0.43, 27d: -0.65)
+        if abs_pitch_deg > PITCH_STEEP_DEG:
             t = min(1.0, (abs_pitch_deg - PITCH_STEEP_DEG) / max(1.0, PITCH_CRITICAL_DEG - PITCH_STEEP_DEG))
-            rear_target = -0.18 - 0.20 * t                    # -0.18 .. -0.38 rad
-            front_cap = 0.20 - 0.14 * t                       # +0.20 .. +0.06 rad
             if linear_x > 0.0:
-                linear_x *= (0.88 - 0.22 * t)
-        rear_up = min(rear_up, rear_target)
-        front_up = min(front_up, front_cap)
-        mode = "PITCH_UP_BRACE"
+                linear_x *= (0.90 - 0.16 * t)
+        front_up = max(min(front_up, front_cap), min(front_min, front_cap))
+        rear_up = max(-0.65, min(rear_up, rear_target))
+        mode = "PITCH_UP_CLIMB_CAP" if overhead_close else "PITCH_UP_BRACE"
     elif pitch_deg >= PITCH_SUPPORT_DEG:
-        if pitch_deg <= PITCH_STEEP_DEG:
-            # Normal downhill descent (-15 deg ramp): light front catch to keep drive wheels planted
-            # and maintain clearance under overhead Negotiate bars.
-            t = (pitch_deg - PITCH_SUPPORT_DEG) / max(1.0, PITCH_STEEP_DEG - PITCH_SUPPORT_DEG)
-            front_target = FLIPPER_KISS_GROUND - 0.06 * t     # -0.10 .. -0.16 rad
-            rear_cap = 0.08
-        else:
-            # Steep descent / crest exit (>18 deg, e.g. -27 deg): firm front catch & slow smoothly
+        s = max(0.0, min(1.0, (pitch_deg - 6.0) / 21.0))
+        front_target = max(-0.65, -(0.26 + 0.39 * s))    # -0.26 .. -0.65 rad (15d: -0.43, 27d: -0.65)
+        rear_min = 0.26 + 0.34 * s                       # +0.26 .. +0.60 rad (15d: +0.41, 27d: +0.60)
+        if pitch_deg > PITCH_STEEP_DEG:
             t = min(1.0, (pitch_deg - PITCH_STEEP_DEG) / max(1.0, PITCH_CRITICAL_DEG - PITCH_STEEP_DEG))
-            front_target = -0.16 - 0.22 * t                   # -0.16 .. -0.38 rad
-            rear_cap = 0.04
             if linear_x > 0.0:
-                linear_x *= (0.82 - 0.25 * t)
-        front_up = min(front_up, front_target)
-        rear_up = min(rear_up, rear_cap)
+                linear_x *= (0.82 - 0.20 * t)
+        front_up = max(-0.65, min(front_up, front_target))
+        rear_up = max(rear_min, min(rear_up, 0.62))
         mode = "PITCH_DOWN_BRACE"
 
-    # 2. Lateral roll damping and outrigger flipper deployment
+    # 2. Lateral roll damping and outrigger flipper deployment (overrides pitch posture for safety)
     if roll_deg >= ROLL_BRACE_DEG:
         severity = min(1.0, (roll_deg - ROLL_BRACE_DEG) / max(1.0, ROLL_CRITICAL_DEG - ROLL_BRACE_DEG))
         brace = FLIPPER_BRACE_DOWN - 0.12 * severity
@@ -232,8 +339,14 @@ def compute_attitude_stabilization(
         t = (roll_deg - ROLL_CAUTION_DEG) / max(1.0, ROLL_BRACE_DEG - ROLL_CAUTION_DEG)
         linear_x *= (1.0 - 0.40 * t)
         angular_z *= (1.0 - 0.50 * t)
-        front_up = min(front_up, FLIPPER_TOUCH_DOWN - 0.10 * t)
-        rear_up = min(rear_up, FLIPPER_TOUCH_DOWN - 0.10 * t)
+        if abs_pitch_deg < PITCH_SUPPORT_DEG:
+            front_up = min(front_up, FLIPPER_TOUCH_DOWN - 0.10 * t)
+            rear_up = min(rear_up, FLIPPER_TOUCH_DOWN - 0.10 * t)
+        else:
+            # Blend smoothly toward outrigger brace only on the higher severity edge
+            brace_lim = 0.62 * (1.0 - 0.65 * t)
+            front_up = min(front_up, brace_lim)
+            rear_up = min(rear_up, brace_lim)
         if mode is None:
             mode = "ROLL_CAUTION"
 
@@ -356,17 +469,25 @@ def analyze_terrain_points(pts: np.ndarray, lidar_height_m: float = LIDAR_HEIGHT
     """Analyze forward terrain corridor in (ideally gravity-aligned) lidar frame.
 
     Returns dict with keys:
-      roi, z_ground_rel, slope_deg, max_step_m, nearest_krail_m,
-      overhead_bar_m, recommended_flippers
+      roi, z_ground_rel, slope_deg, far_slope_deg, ascent_ahead, descent_ahead,
+      step_ahead, overhead_ahead, max_step_m, nearest_krail_m, overhead_bar_m,
+      recommended_front_up, recommended_rear_up, recommended_flippers
     """
     if pts is None or pts.shape[0] == 0:
         return {
             "roi": np.empty((0, 3), dtype=np.float32),
             "z_ground_rel": np.empty((0,), dtype=np.float32),
             "slope_deg": 0.0,
+            "far_slope_deg": 0.0,
+            "ascent_ahead": False,
+            "descent_ahead": False,
+            "step_ahead": False,
+            "overhead_ahead": False,
             "max_step_m": 0.0,
             "nearest_krail_m": None,
             "overhead_bar_m": None,
+            "recommended_front_up": 0.0,
+            "recommended_rear_up": 0.0,
             "recommended_flippers": "LEVEL (0.00 rad)",
         }
 
@@ -378,6 +499,8 @@ def analyze_terrain_points(pts: np.ndarray, lidar_height_m: float = LIDAR_HEIGHT
     ground_z = z_ground_rel[ground_mask]
 
     slope_deg = 0.0
+    far_slope_deg = 0.0
+    has_far = False
     max_step_m = 0.0
     nearest_krail_m = None
     has_plane = False
@@ -412,6 +535,25 @@ def analyze_terrain_points(pts: np.ndarray, lidar_height_m: float = LIDAR_HEIGHT
                     has_plane = False
                     a, b = 0.0, 0.0
 
+            # Lookahead far-segment slope detects crest drops / ramp feet earlier when near ground is flat
+            far_mask = xs >= 0.50
+            if np.count_nonzero(far_mask) >= 6 and float(np.ptp(xs[far_mask])) > 0.20:
+                fx_arr = xs[far_mask]
+                fz_arr = ground_z[far_mask]
+                f_edges = np.arange(float(np.min(fx_arr)), float(np.max(fx_arr)) + 0.12, 0.12)
+                f_ex, f_ez = [], []
+                for lo, hi in zip(f_edges[:-1], f_edges[1:]):
+                    in_bin = (fx_arr >= lo) & (fx_arr < hi)
+                    if np.count_nonzero(in_bin) >= 2:
+                        f_ex.append(float(np.median(fx_arr[in_bin])))
+                        f_ez.append(float(np.percentile(fz_arr[in_bin], 20)))
+                if len(f_ex) >= 3 and (max(f_ex) - min(f_ex)) > 0.20:
+                    fa, _ = np.polyfit(np.asarray(f_ex), np.asarray(f_ez), 1)
+                    f_raw = float(math.degrees(math.atan(fa)))
+                    if abs(f_raw) <= 40.0:
+                        far_slope_deg = f_raw
+                        has_far = True
+
         if has_plane:
             plane_z = a * xs + b
             dz = ground_z - plane_z
@@ -427,22 +569,54 @@ def analyze_terrain_points(pts: np.ndarray, lidar_height_m: float = LIDAR_HEIGHT
     overhead = roi[ov_mask]
     overhead_m = float(np.min(overhead[:, 0])) if overhead.shape[0] >= 3 else None
 
-    if nearest_krail_m is not None and nearest_krail_m < 0.55:
-        flipper_rec = f"CLIMB_APPROACH (+{FLIPPER_SKI_UP:.2f} rad UP)"
-    elif abs(slope_deg) >= PITCH_STEEP_DEG:
-        flipper_rec = f"STEEP_CLIMB (+{FLIPPER_STEEP_SKI_UP:.2f} rad UP)"
-    elif abs(slope_deg) > 6.0:
-        flipper_rec = f"RAMP_SUPPORT (+{FLIPPER_SKI_UP:.2f} rad)"
+    ascent_ahead = bool(slope_deg >= 6.0 or (has_far and far_slope_deg >= 10.0))
+    descent_ahead = bool(slope_deg <= -6.0 or (has_far and far_slope_deg <= -10.0))
+    step_ahead = bool(nearest_krail_m is not None and nearest_krail_m < 0.55)
+    overhead_ahead = bool(overhead_m is not None and overhead_m < OVERHEAD_CAP_DIST_M)
+
+    lookahead_slope = slope_deg
+    if abs(slope_deg) <= 6.0 and has_far:
+        if far_slope_deg <= -10.0 or far_slope_deg >= 10.0:
+            lookahead_slope = far_slope_deg
+
+    rec_f, rec_r, _ = compute_climb_flipper_pose(
+        slope_deg=lookahead_slope,
+        pitch_rad=0.0,
+        overhead_dist_m=overhead_m,
+        krail_dist_m=nearest_krail_m,
+        descent_ahead=descent_ahead,
+        ascent_ahead=ascent_ahead,
+    )
+
+    if step_ahead and not descent_ahead:
+        flipper_rec = f"CLIMB_APPROACH (F:{rec_f:+.2f} R:{rec_r:+.2f} rad)"
+    elif slope_deg >= PITCH_STEEP_DEG or (has_far and far_slope_deg >= PITCH_STEEP_DEG and not descent_ahead):
+        flipper_rec = f"STEEP_CLIMB (F:{rec_f:+.2f} R:{rec_r:+.2f} rad)"
+    elif slope_deg <= -PITCH_STEEP_DEG or (has_far and far_slope_deg <= -PITCH_STEEP_DEG and not ascent_ahead):
+        flipper_rec = f"STEEP_DESCEND (F:{rec_f:+.2f} R:{rec_r:+.2f} rad)"
+    elif ascent_ahead:
+        flipper_rec = f"RAMP_SUPPORT (F:{rec_f:+.2f} R:{rec_r:+.2f} rad)"
+    elif descent_ahead:
+        flipper_rec = f"DESCEND_SUPPORT (F:{rec_f:+.2f} R:{rec_r:+.2f} rad)"
     else:
         flipper_rec = "LEVEL (0.00 rad)"
+    if overhead_ahead:
+        flipper_rec += " [BAR_CAP]"
 
     return {
         "roi": roi,
         "z_ground_rel": z_ground_rel,
         "slope_deg": slope_deg,
+        "far_slope_deg": far_slope_deg,
+        "ascent_ahead": ascent_ahead,
+        "descent_ahead": descent_ahead,
+        "step_ahead": step_ahead,
+        "overhead_ahead": overhead_ahead,
         "max_step_m": max_step_m,
         "nearest_krail_m": nearest_krail_m,
         "overhead_bar_m": overhead_m,
+        "recommended_front_up": round(rec_f, 3),
+        "recommended_rear_up": round(rec_r, 3),
         "recommended_flippers": flipper_rec,
     }
 
@@ -769,12 +943,15 @@ class NavStateMachine:
         left_min=None,
         right_min=None,
         back_min: float = 4.0,
+        descent_ahead: bool = False,
+        ascent_ahead: bool = False,
     ):
         """Run one navigation cycle with smooth attitude bracing and full-round state tracking.
 
         Returns dict:
           state, phase, round_complete, elapsed_s, linear_x, angular_z,
-          flipper_front_up, flipper_rear_up, target_note, stabilization_mode
+          flipper_front_up, flipper_rear_up, target_note, stabilization_mode,
+          cv_action, overhead_cv, terrain_slope_deg, flipper_mode
         """
         if not self.enabled:
             self.state = "MANUAL"
@@ -789,6 +966,10 @@ class NavStateMachine:
                 "flipper_rear_up": 0.0,
                 "target_note": self.target_note,
                 "stabilization_mode": "manual",
+                "cv_action": "none",
+                "overhead_cv": False,
+                "terrain_slope_deg": round(float(slope_deg or 0.0), 1),
+                "flipper_mode": "MANUAL",
             }
 
         if not has_sensors:
@@ -804,19 +985,47 @@ class NavStateMachine:
                 "flipper_rear_up": 0.0,
                 "target_note": "waiting_sensors",
                 "stabilization_mode": "waiting",
+                "cv_action": "none",
+                "overhead_cv": False,
+                "terrain_slope_deg": 0.0,
+                "flipper_mode": "LEVEL",
             }
 
         if not self.round_complete:
             self.elapsed_s += max(0.0, float(dt))
 
-        def _finalize(state, vx, wz, f_up, r_up, stab_override=None, apply_att=True):
+        cv_action = "none"
+        overhead_cv = False
+        eff_overhead_m = float(overhead_bar_m) if overhead_bar_m is not None else None
+
+        def _finalize(state, vx, wz, f_up, r_up, stab_override=None, apply_att=True, flip_mode=None):
             stab = stab_override
+            fm = flip_mode
             if apply_att:
                 vx, wz, f_up, r_up, att_mode = compute_attitude_stabilization(
-                    roll_rad, pitch_rad, vx, wz, f_up, r_up
+                    roll_rad, pitch_rad, vx, wz, f_up, r_up, overhead_bar_m=eff_overhead_m
                 )
                 if att_mode is not None:
                     stab = att_mode
+                    if att_mode == "ANTI_TIP_BRACE":
+                        fm = "ANTI_TIP_BRACE"
+                    elif att_mode == "PITCH_UP_CLIMB_CAP" and fm is None:
+                        fm = "CLIMB_UP_OVERHEAD_CAP"
+                    elif att_mode == "PITCH_UP_BRACE" and fm is None:
+                        fm = "CLIMB_UP"
+                    elif att_mode == "PITCH_DOWN_BRACE" and fm is None:
+                        fm = "DESCEND_OPPOSITE"
+            if fm is None:
+                if abs(f_up) < 0.02 and abs(r_up) < 0.02:
+                    fm = "LEVEL"
+                elif f_up > 0.20 and r_up < -0.20:
+                    fm = "CLIMB_UP"
+                elif f_up < -0.20 and r_up > 0.20:
+                    fm = "DESCEND_OPPOSITE"
+                elif f_up > 0.20 and r_up > 0.20:
+                    fm = "PIVOT_LIFT"
+                else:
+                    fm = "ACTIVE"
             self.state = state
             return {
                 "state": state,
@@ -829,6 +1038,10 @@ class NavStateMachine:
                 "flipper_rear_up": float(r_up),
                 "target_note": self.target_note,
                 "stabilization_mode": stab or "nominal",
+                "cv_action": cv_action,
+                "overhead_cv": bool(overhead_cv),
+                "terrain_slope_deg": round(float(slope_deg or 0.0), 1),
+                "flipper_mode": fm,
             }
 
         # Latched clean stop once the entire round is finished.
@@ -837,7 +1050,7 @@ class NavStateMachine:
             self.round_complete = True
             self.target_note = f"done@{self.elapsed_s:.1f}s"
             self._reset_stall_window()
-            return _finalize("ROUND_COMPLETE", 0.0, 0.0, 0.0, 0.0, "complete", apply_att=False)
+            return _finalize("ROUND_COMPLETE", 0.0, 0.0, 0.0, 0.0, "complete", apply_att=False, flip_mode="COMPLETE")
 
         if self.recovery_cooldown > 0:
             self.recovery_cooldown -= 1
@@ -846,29 +1059,58 @@ class NavStateMachine:
         pitch_deg = math.degrees(pitch_rad)
         abs_pitch_deg = abs(pitch_deg)
 
-        # Ignore overhead red Negotiate bars (bounding box center in upper 48% of 480px frame)
+        def _det_cx_norm(d):
+            if d.get("cx_norm") is not None:
+                return max(-1.0, min(1.0, float(d["cx_norm"])))
+            bbox = d.get("bbox_px")
+            if bbox and len(bbox) == 4:
+                bx, _, bw, _ = bbox
+                return max(-1.0, min(1.0, ((bx + 0.5 * bw) - 0.5 * image_width) / (0.5 * image_width)))
+            return 0.0
+
+        # Separate overhead red Negotiate bars from floor-mounted V-pinch blocks
+        red_overhead = []
+        red_blocks = []
+        green_seen = []
+        blue_seen = []
+        for d in (detections or []):
+            cls = d.get("class")
+            dist_m = d.get("distance_m")
+            if cls == "RED_OVERHEAD_BAR" or (cls == "RED_OBSTACLE" and _is_overhead_red_det(d, image_width)):
+                red_overhead.append(d)
+                if dist_m is not None:
+                    overhead_cv = True
+                    d_ov = float(dist_m)
+                    eff_overhead_m = d_ov if eff_overhead_m is None else min(eff_overhead_m, d_ov)
+            elif cls == "RED_OBSTACLE":
+                red_blocks.append(d)
+            elif cls == "GREEN_TARGET" and dist_m is not None:
+                green_seen.append(d)
+            elif cls == "BLUE_TARGET" and dist_m is not None:
+                blue_seen.append(d)
+
         red_near = [
-            d for d in (detections or [])
-            if d.get("class") == "RED_OBSTACLE"
-            and d.get("distance_m") is not None
-            and d["distance_m"] < 0.58
-            and d.get("bbox_px")
-            and len(d["bbox_px"]) == 4
-            and (d["bbox_px"][1] + 0.5 * d["bbox_px"][3]) > 230
+            d for d in red_blocks
+            if d.get("distance_m") is not None and float(d["distance_m"]) < 0.58
         ]
-        green_seen = [
-            d for d in (detections or [])
-            if d.get("class") == "GREEN_TARGET" and d.get("distance_m") is not None
+        red_mid = [
+            d for d in red_blocks
+            if d.get("distance_m") is not None and 0.58 <= float(d["distance_m"]) < 1.15
         ]
 
         if green_seen:
-            gd = min(d["distance_m"] for d in green_seen)
+            gd = min(float(d["distance_m"]) for d in green_seen)
             self.target_note = f"GREEN_TARGET@{gd:.2f}m"
             if pos_x > 2.25:
                 self.green_bay_visited = True
+        elif blue_seen and self.phase == "RETURN_TO_START":
+            bd = min(float(d["distance_m"]) for d in blue_seen)
+            self.target_note = f"BLUE_TARGET@{bd:.2f}m"
         elif red_near:
-            rd = min(d["distance_m"] for d in red_near)
+            rd = min(float(d["distance_m"]) for d in red_near)
             self.target_note = f"RED_OBSTACLE@{rd:.2f}m"
+        elif overhead_cv and eff_overhead_m is not None:
+            self.target_note = f"RED_OVERHEAD_BAR@{eff_overhead_m:.2f}m"
         else:
             self.target_note = "scanning"
 
@@ -1062,7 +1304,13 @@ class NavStateMachine:
                         turn_dir = self._choose_pivot_dir(err, eff_left_min, eff_right_min)
                         return _finalize("TURNAROUND_TO_NORTH", 0.0, self._pivot_cmd(err, forced_dir=turn_dir), pivot_flip, pivot_flip, "turn_north")
                     self._reset_yaw_stall_window()
-                    wz = max(-1.10, min(1.10, 1.5 * err))
+                    cv_green_bias = 0.0
+                    if green_seen and eff_left_min > 0.30 and eff_right_min > 0.30 and eff_front > 0.45:
+                        g_best = min(green_seen, key=lambda d: float(d["distance_m"]))
+                        if float(g_best["distance_m"]) < 1.80:
+                            cv_green_bias = max(-0.20, min(0.20, -0.25 * _det_cx_norm(g_best)))
+                            cv_action = "ALIGN_GREEN"
+                    wz = max(-1.10, min(1.10, 1.5 * err + cv_green_bias))
                     vx = RAW_DRIVE_SPEED * 0.72
                     return _finalize("CROSS_GREEN_BAY", vx, wz, 0.05, 0.05, "cross_bay")
 
@@ -1131,7 +1379,13 @@ class NavStateMachine:
                 vx_av = RAW_REVERSE_SPEED * 0.65 if (eff_front < 0.20 and eff_back > 0.30) else 0.0
                 return _finalize("AVOID_WALL", vx_av, self.avoid_turn_dir * RAW_TURN_AVOID, pivot_flip, pivot_flip, "return_avoid")
             speed_scale = max(0.38, min(0.78, dist / 0.50))
-            wz = max(-0.85, min(0.85, 1.3 * err))
+            cv_blue_bias = 0.0
+            if blue_seen and eff_left_min > 0.28 and eff_right_min > 0.28 and abs(err) < 0.65:
+                b_best = min(blue_seen, key=lambda d: float(d["distance_m"]))
+                if float(b_best["distance_m"]) < 1.80:
+                    cv_blue_bias = max(-0.25, min(0.25, -0.30 * _det_cx_norm(b_best)))
+                    cv_action = "ALIGN_BLUE"
+            wz = max(-0.85, min(0.85, 1.3 * err + cv_blue_bias))
             return _finalize("RETURN_TO_START", RAW_DRIVE_SPEED * speed_scale, wz, 0.0, 0.0, "return_home")
 
         # 7. Active wall-avoidance hold with hysteresis + yaw-stall detection (only reverse if back is clear!)
@@ -1154,7 +1408,7 @@ class NavStateMachine:
         # 8. Stall detection (only during genuine forward drive states in Lane A / Lane B)
         driving_states = (
             "EXPLORE_SLAM", "LANE_A_OUTBOUND", "LANE_B_RETURN",
-            "CLIMB_15DEG_RAMP", "CLIMB_STEEP_RAMP", "CROSS_KRAIL_10CM", "AVOID_PINCH_POINT",
+            "CLIMB_15DEG_RAMP", "CLIMB_STEEP_RAMP", "DESCEND_RAMP", "CROSS_KRAIL_10CM", "AVOID_PINCH_POINT",
         )
         self._reset_yaw_stall_window()
         stalled = self._slip_streak >= self.slip_debounce_ticks and self._forward_ticks >= 6
@@ -1191,7 +1445,9 @@ class NavStateMachine:
                 "STALL_BACK_BRACE",
             )
 
-        overhead_close = overhead_bar_m is not None and overhead_bar_m < 0.65
+        overhead_close = eff_overhead_m is not None and eff_overhead_m < OVERHEAD_CAP_DIST_M
+        if overhead_close and cv_action == "none":
+            cv_action = "OVERHEAD_BAR_CLEAR"
 
         # 9. Wall collision guard (enter < 0.26 front / < 0.32 cloud; reverse only if bumper-close & back is clear)
         if cloud_front_min < 0.32 or front_min < 0.26:
@@ -1205,21 +1461,32 @@ class NavStateMachine:
                 pivot_flip, pivot_flip
             )
 
-        # 10. Red V-pinch obstacle avoidance (gentle forward weave, NO reverse ping-pong)
-        if red_near and not overhead_close and eff_front < 0.58:
-            closest = min(red_near, key=lambda d: d["distance_m"])
-            bx, _, bw, _ = closest["bbox_px"]
-            cx = bx + 0.5 * bw
-            if abs(cx - 0.5 * image_width) > 30.0:
-                turn_dir = -1.0 if cx < 0.5 * image_width else 1.0
+        # 10. Red V-pinch obstacle avoidance (floor blocks ONLY; overhead bars never trigger wall dodge)
+        if red_near and eff_front < 0.65:
+            closest = min(red_near, key=lambda d: float(d["distance_m"]))
+            cx_n = _det_cx_norm(closest)
+            if abs(cx_n) > 0.10:
+                want_dir = -1.0 if cx_n < 0.0 else 1.0
+                # Respect LiDAR safety: don't steer into a tight side wall
+                if (want_dir > 0 and eff_left_min < 0.26 and eff_right_min > 0.34):
+                    turn_dir = -1.0
+                elif (want_dir < 0 and eff_right_min < 0.26 and eff_left_min > 0.34):
+                    turn_dir = 1.0
+                else:
+                    turn_dir = want_dir
             else:
                 turn_dir = 1.0 if left_score >= right_score else -1.0
+            cv_action = "AVOID_PINCH"
+            f_p, r_p, fm_p = compute_climb_flipper_pose(
+                slope_deg, pitch_rad, eff_overhead_m, nearest_krail_m,
+                descent_ahead=descent_ahead, ascent_ahead=ascent_ahead,
+            )
             return _finalize(
                 "AVOID_PINCH_POINT", RAW_DRIVE_SPEED * 0.45, turn_dir * RAW_TURN_PINCH,
-                0.0, 0.0
+                f_p, r_p, flip_mode=fm_p
             )
 
-        # 11. Lane heading & lateral centering for Lane A (+X) and Lane B (-X)
+        # 11. Lane heading & lateral centering for Lane A (+X) and Lane B (-X) + cooperative CV bias
         if self.phase == "LANE_B_RETURN":
             y_corr = max(-0.35, min(0.35, 1.0 * (pos_y - self.lane_b_y)))
             target_yaw = wrap_angle(math.pi + y_corr)
@@ -1232,38 +1499,78 @@ class NavStateMachine:
             lane_state = "LANE_A_OUTBOUND"
 
         lidar_turn = 0.40 * (left_score - right_score)
+        cv_turn_bias = 0.0
+        if red_mid and eff_left_min > 0.28 and eff_right_min > 0.28:
+            # Steer gently away from the closer mid-range red V-pinch block toward the open gap
+            closest_mid = min(red_mid, key=lambda d: float(d["distance_m"]))
+            d_mid = float(closest_mid["distance_m"])
+            cx_n = _det_cx_norm(closest_mid)
+            prox = max(0.2, min(1.0, (1.15 - d_mid) / 0.57))
+            if abs(cx_n) > 0.08:
+                away = -1.0 if cx_n < 0.0 else 1.0
+                cv_turn_bias = max(-0.30, min(0.30, away * (0.14 + 0.16 * prox)))
+                # Guard against biasing into a close LiDAR side wall
+                if (cv_turn_bias > 0.0 and eff_left_min < 0.30) or (cv_turn_bias < 0.0 and eff_right_min < 0.30):
+                    cv_turn_bias = 0.0
+                else:
+                    cv_action = "BIAS_GAP_LEFT" if cv_turn_bias > 0.0 else "BIAS_GAP_RIGHT"
+        elif (
+            self.phase == "LANE_A_OUTBOUND"
+            and pos_x > 2.00
+            and green_seen
+            and eff_left_min > 0.30
+            and eff_right_min > 0.30
+            and eff_front > 0.45
+        ):
+            g_best = min(green_seen, key=lambda d: float(d["distance_m"]))
+            if float(g_best["distance_m"]) < 1.80:
+                cv_turn_bias = max(-0.20, min(0.20, -0.25 * _det_cx_norm(g_best)))
+                cv_action = "ALIGN_GREEN"
 
-        # 12. K-Rail crossing: smooth ski angle (+0.22 rad front) & controlled speed (0.72x)
+        # Compute exact opposite climb-up / climb-down flipper posture from LiDAR + IMU + overhead bar
+        f_nom, r_nom, fm_nom = compute_climb_flipper_pose(
+            slope_deg=slope_deg,
+            pitch_rad=pitch_rad,
+            overhead_dist_m=eff_overhead_m,
+            krail_dist_m=nearest_krail_m,
+            descent_ahead=descent_ahead,
+            ascent_ahead=ascent_ahead,
+        )
+        bar_speed_scale = 0.85 if overhead_close else 1.0
+
+        # 12. K-Rail crossing: front UP / rear light DOWN (or opposite if descending over K-Rail)
         if nearest_krail_m is not None and nearest_krail_m < 0.55:
-            turn_bias = max(-0.35, min(0.35, heading_turn + lidar_turn))
-            return _finalize("CROSS_KRAIL_10CM", RAW_DRIVE_SPEED * 0.72, turn_bias, FLIPPER_SKI_UP, FLIPPER_KISS_GROUND)
+            turn_bias = max(-0.35, min(0.35, heading_turn + lidar_turn + cv_turn_bias))
+            return _finalize(
+                "CROSS_KRAIL_10CM", RAW_DRIVE_SPEED * 0.72 * bar_speed_scale, turn_bias,
+                f_nom, r_nom, flip_mode=fm_nom
+            )
 
-        # 13. Steep flipper-challenge ramp (>= 18 deg slope or pitch): active ski approach, traction pull & descent brace
-        if abs(slope_deg) >= PITCH_STEEP_DEG or abs_pitch_deg >= PITCH_STEEP_DEG:
-            turn_bias = max(-0.28, min(0.28, heading_turn + lidar_turn))
-            if slope_deg >= PITCH_STEEP_DEG and pitch_deg > -PITCH_STEEP_DEG:
-                # Approaching steep uphill face -> raise front flippers up as climbing skis!
-                f_nom = FLIPPER_STEEP_SKI_UP
-                r_nom = FLIPPER_KISS_GROUND
-                v_nom = RAW_DRIVE_SPEED * 0.78
-            elif pitch_deg <= -PITCH_STEEP_DEG:
-                # On the steep 27-deg climb -> driven front flippers low to pull, rear braces anti-flip
-                f_nom = FLIPPER_SKI_UP * 0.65
-                r_nom = -0.22
-                v_nom = RAW_DRIVE_SPEED * 0.84
-            else:
-                # Steep crest exit / descent -> controlled front catch & braced descent
-                f_nom = -0.20
-                r_nom = 0.04
-                v_nom = RAW_DRIVE_SPEED * 0.68
-            return _finalize("CLIMB_STEEP_RAMP", v_nom, turn_bias, f_nom, r_nom, "STEEP_FLIPPER_CLIMB")
+        imu_climb_deg = -pitch_deg
 
-        # 14. Moderate ramp climb / descent (e.g. 15-deg Lane A ramp): gentle ski on ascent, level on descent
-        if abs(slope_deg) > 6.0 or abs_pitch_deg >= PITCH_SUPPORT_DEG:
-            turn_bias = max(-0.35, min(0.35, heading_turn + lidar_turn))
-            f_nom = FLIPPER_SKI_UP if slope_deg > 6.0 and pitch_deg < PITCH_SUPPORT_DEG else 0.0
-            r_nom = FLIPPER_KISS_GROUND
-            return _finalize("CLIMB_15DEG_RAMP", RAW_DRIVE_SPEED * 0.82, turn_bias, f_nom, r_nom)
+        # 13. Active / lookahead DESCENT (15-deg or 27-deg): EXACT OPPOSITE (Front DOWN, Rear UP)
+        if imu_climb_deg <= -PITCH_SUPPORT_DEG or (
+            abs(imu_climb_deg) < PITCH_SUPPORT_DEG and (slope_deg < -6.0 or descent_ahead)
+        ):
+            turn_bias = max(-0.32, min(0.32, heading_turn + lidar_turn + cv_turn_bias))
+            steep_desc = (imu_climb_deg <= -PITCH_STEEP_DEG or slope_deg <= -PITCH_STEEP_DEG)
+            v_nom = RAW_DRIVE_SPEED * (0.68 if steep_desc else 0.78) * bar_speed_scale
+            stab_lbl = "STEEP_FLIPPER_DESCEND" if steep_desc else "DESCEND_OPPOSITE"
+            return _finalize("DESCEND_RAMP", v_nom, turn_bias, f_nom, r_nom, stab_lbl, flip_mode=fm_nom)
 
-        turn_bias = max(-0.75, min(0.75, heading_turn + lidar_turn))
-        return _finalize(lane_state, RAW_DRIVE_SPEED, turn_bias, 0.0, 0.0)
+        # 14. Steep uphill climb (>= 18 deg slope or pitch): Front UP (+0.55..+0.62), Rear DOWN (-0.55..-0.65)
+        if slope_deg >= PITCH_STEEP_DEG or imu_climb_deg >= PITCH_STEEP_DEG:
+            turn_bias = max(-0.28, min(0.28, heading_turn + lidar_turn + cv_turn_bias))
+            v_nom = RAW_DRIVE_SPEED * (0.84 if imu_climb_deg >= PITCH_STEEP_DEG else 0.78) * bar_speed_scale
+            return _finalize("CLIMB_STEEP_RAMP", v_nom, turn_bias, f_nom, r_nom, "STEEP_FLIPPER_CLIMB", flip_mode=fm_nom)
+
+        # 15. Moderate uphill ramp climb (e.g. 15-deg Lane A ramp or lookahead ascent)
+        if slope_deg > 6.0 or imu_climb_deg >= PITCH_SUPPORT_DEG or ascent_ahead:
+            turn_bias = max(-0.35, min(0.35, heading_turn + lidar_turn + cv_turn_bias))
+            return _finalize(
+                "CLIMB_15DEG_RAMP", RAW_DRIVE_SPEED * 0.82 * bar_speed_scale, turn_bias,
+                f_nom, r_nom, flip_mode=fm_nom
+            )
+
+        turn_bias = max(-0.75, min(0.75, heading_turn + lidar_turn + cv_turn_bias))
+        return _finalize(lane_state, RAW_DRIVE_SPEED * bar_speed_scale, turn_bias, f_nom, r_nom, flip_mode=fm_nom)

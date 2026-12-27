@@ -123,3 +123,26 @@ def decode_depth_image(message):
         dtype = ">u2" if big else "<u2"
         return np.ascontiguousarray(rows[:, :width * 2].view(dtype).reshape(height, width))
     raise ValueError(f"unsupported depth image encoding: {message.encoding}")
+
+
+def is_overhead_red_bbox(x, y, w, h, img_w: int = 640, img_h: int = 480) -> bool:
+    """Return True when a red bounding box matches an overhead Negotiate bar.
+
+    Uses both horizontal aspect ratio (wide thin bar, even when viewed while pitched
+    uphill on a ramp) and upper-frame vertical placement so overhead bars are
+    distinguished from tall/narrow floor V-pinch blocks (`RED_OBSTACLE`).
+    """
+    iw = max(1.0, float(img_w))
+    ih = max(1.0, float(img_h))
+    bw = float(w)
+    bh = max(1.0, float(h))
+    aspect = bw / bh
+    h_frac = bh / ih
+    w_frac = bw / iw
+    cy_frac = (float(y) + 0.5 * bh) / ih
+    bottom_frac = (float(y) + bh) / ih
+    if aspect >= 2.8 and h_frac <= 0.22 and cy_frac <= 0.60:
+        return True
+    if bottom_frac <= 0.42 and h_frac <= 0.18 and w_frac >= 0.25:
+        return True
+    return False

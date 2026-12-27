@@ -33,12 +33,14 @@ try:
         decode_depth_image,
         decode_image_to_bgr,
         fill_rgb8_image_message,
+        is_overhead_red_bbox,
     )
 except ImportError:
     from image_message_utils import (  # type: ignore
         decode_depth_image,
         decode_image_to_bgr,
         fill_rgb8_image_message,
+        is_overhead_red_bbox,
     )
 
 # Exact HSV thresholds copied from unit0_description/vision_detector_node.py (RMRC 2026C)
@@ -92,27 +94,36 @@ def detect_arena_objects(bgr, depth_img=None, class_defs=CLASS_DEFS, hud_extra="
             if area < min_area:
                 continue
             x, y, w, h = cv2.boundingRect(cnt)
+            det_label = label
+            draw_col = bgr_col
+            if label == "RED_OBSTACLE" and is_overhead_red_bbox(x, y, w, h, iw, ih):
+                det_label = "RED_OVERHEAD_BAR"
+                draw_col = (0, 140, 255)
             dist_m = _sample_depth_m(depth_img, x, y, w, h)
             dist_txt = f"{dist_m:.2f}m" if dist_m is not None else "?m"
+            cx_norm = ((x + 0.5 * w) - 0.5 * iw) / (0.5 * iw)
+            cy_norm = ((y + 0.5 * h) - 0.5 * ih) / (0.5 * ih)
 
-            cv2.rectangle(annotated, (x, y), (x + w, y + h), bgr_col, 2)
-            tag = f"{label} ({dist_txt})"
+            cv2.rectangle(annotated, (x, y), (x + w, y + h), draw_col, 2)
+            tag = f"{det_label} ({dist_txt})"
             cv2.putText(
                 annotated,
                 tag,
                 (x, max(18, y - 6)),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.52,
-                bgr_col,
+                draw_col,
                 2,
                 cv2.LINE_AA,
             )
             detections.append(
                 {
-                    "class": label,
+                    "class": det_label,
                     "bbox_px": [int(x), int(y), int(w), int(h)],
                     "area_px": float(area),
                     "distance_m": round(dist_m, 3) if dist_m is not None else None,
+                    "cx_norm": round(float(cx_norm), 3),
+                    "cy_norm": round(float(cy_norm), 3),
                 }
             )
 

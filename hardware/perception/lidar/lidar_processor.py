@@ -151,6 +151,10 @@ def main(argv=None):
                         {
                             "mode": "3d_cloud_leveled",
                             "slope_deg": round(res["slope_deg"], 2),
+                            "descent_ahead": bool(res.get("descent_ahead", False)),
+                            "ascent_ahead": bool(res.get("ascent_ahead", False)),
+                            "step_ahead": bool(res.get("step_ahead", False)),
+                            "overhead_ahead": bool(res.get("overhead_ahead", False)),
                             "max_step_m": round(res["max_step_m"], 3),
                             "nearest_krail_m": round(res["nearest_krail_m"], 3)
                             if res["nearest_krail_m"] is not None
@@ -158,6 +162,8 @@ def main(argv=None):
                             "overhead_bar_m": round(res["overhead_bar_m"], 3)
                             if res["overhead_bar_m"] is not None
                             else None,
+                            "recommended_front_up": round(float(res.get("recommended_front_up", 0.0)), 3),
+                            "recommended_rear_up": round(float(res.get("recommended_rear_up", 0.0)), 3),
                             "recommended_flippers": res["recommended_flippers"],
                         }
                     )

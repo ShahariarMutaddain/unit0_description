@@ -115,9 +115,12 @@ class LidarTerrainNode(Node):
             if zg > 0.18 or zg > 0.045 and (abs(slope_deg) < 6.0):
                 # Red: obstacle / K-Rail / overhead bar
                 pts_m.colors.append(ColorRGBA(r=0.95, g=0.18, b=0.15, a=0.95))
-            elif abs(slope_deg) >= 6.0:
-                # Yellow: 15-deg ramp / sloped terrain
+            elif slope_deg >= 6.0:
+                # Yellow: ascending ramp / sloped terrain
                 pts_m.colors.append(ColorRGBA(r=0.98, g=0.78, b=0.12, a=0.95))
+            elif slope_deg <= -6.0:
+                # Cyan: descending ramp / drop ahead
+                pts_m.colors.append(ColorRGBA(r=0.15, g=0.78, b=0.98, a=0.95))
             else:
                 # Green: flat traversable terrain
                 pts_m.colors.append(ColorRGBA(r=0.18, g=0.85, b=0.30, a=0.95))
@@ -142,9 +145,15 @@ class LidarTerrainNode(Node):
         self.marker_pub.publish(ma)
         self.status_pub.publish(String(data=json.dumps({
             "slope_deg": round(slope_deg, 2),
+            "descent_ahead": bool(result.get("descent_ahead", False)),
+            "ascent_ahead": bool(result.get("ascent_ahead", False)),
+            "step_ahead": bool(result.get("step_ahead", False)),
+            "overhead_ahead": bool(result.get("overhead_ahead", False)),
             "max_step_m": round(max_step_m, 3),
             "nearest_krail_m": round(nearest_krail_m, 3) if nearest_krail_m is not None else None,
             "overhead_bar_m": round(overhead_m, 3) if overhead_m is not None else None,
+            "recommended_front_up": round(float(result.get("recommended_front_up", 0.0)), 3),
+            "recommended_rear_up": round(float(result.get("recommended_rear_up", 0.0)), 3),
             "recommended_flippers": flipper_rec,
         })))
 

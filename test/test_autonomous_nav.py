@@ -3,7 +3,12 @@ import unittest
 import numpy as np
 
 from unit0_description.nav_utils import (
+    FLIPPER_OVERHEAD_CAP_UP,
     FLIPPER_PIVOT_LIFT,
+    FLIPPER_STEEP_CLIMB_FRONT_UP,
+    FLIPPER_STEEP_CLIMB_REAR_DOWN,
+    FLIPPER_STEEP_DESCEND_FRONT_DOWN,
+    FLIPPER_STEEP_DESCEND_REAR_UP,
     FLIPPER_STEEP_SKI_UP,
     FLIPPER_TRACK_SEPARATION_M,
     FLIPPER_WHEEL_RADIUS_M,
@@ -19,6 +24,7 @@ from unit0_description.nav_utils import (
     clamp_front_flipper_joint,
     clamp_rear_flipper_joint,
     compute_attitude_stabilization,
+    compute_climb_flipper_pose,
     compute_cloud_sectors,
     compute_flipper_wheel_velocities,
     correlative_scan_match,
@@ -265,44 +271,99 @@ class NavUtilsTest(unittest.TestCase):
         self.assertAlmostEqual(wr_t, expected_v / FLIPPER_WHEEL_RADIUS_M, places=4)
         self.assertAlmostEqual(wl_t, -expected_v / FLIPPER_WHEEL_RADIUS_M, places=4)
 
-    def test_attitude_stabilization_keeps_wheels_planted_on_normal_ramps(self):
-        # Normal 15-deg uphill climb (nose UP -> negative pitch):
-        # rear kisses gently (does NOT slam -0.41 rad below wheels!) and front keeps climbing ski angle
+    def test_attitude_stabilization_preserves_opposite_climb_and_descent_posture(self):
+        # 15-deg uphill climb (nose UP -> negative pitch): Front UP (>+0.35), Rear DOWN (<-0.35)
         vx, wz, f_up, r_up, mode = compute_attitude_stabilization(
             roll_rad=0.0, pitch_rad=math.radians(-15.0),
-            linear_x=RAW_DRIVE_SPEED, angular_z=0.2, front_up=0.22, rear_up=-0.10,
+            linear_x=RAW_DRIVE_SPEED, angular_z=0.2, front_up=0.41, rear_up=-0.43,
         )
         self.assertEqual(mode, "PITCH_UP_BRACE")
-        self.assertGreaterEqual(r_up, -0.20)
-        self.assertLessEqual(r_up, -0.08)
-        self.assertGreaterEqual(f_up, 0.15)  # climbing ski stays up, no sudden slam down!
+        self.assertGreater(f_up, 0.35)
+        self.assertLess(r_up, -0.35)
 
-        # Normal 15-deg downhill descent: gentle front catch preserves overhead bar clearance
+        # 15-deg downhill descent (nose DOWN -> positive pitch): EXACT OPPOSITE (Front DOWN <-0.35, Rear UP >+0.35)
         vx2, wz2, f_up2, r_up2, mode2 = compute_attitude_stabilization(
             roll_rad=0.0, pitch_rad=math.radians(15.0),
             linear_x=RAW_DRIVE_SPEED, angular_z=0.2, front_up=0.0, rear_up=0.0,
         )
         self.assertEqual(mode2, "PITCH_DOWN_BRACE")
-        self.assertGreaterEqual(f_up2, -0.20)
-        self.assertLessEqual(f_up2, -0.08)
+        self.assertLess(f_up2, -0.35)
+        self.assertGreater(r_up2, 0.35)
 
-        # Steep near-tip pitch (-28 deg): rear braces deeper to prevent back-flip
-        _, _, _, r_steep, _ = compute_attitude_stabilization(
-            roll_rad=0.0, pitch_rad=math.radians(-28.0),
-            linear_x=RAW_DRIVE_SPEED, angular_z=0.0, front_up=0.22, rear_up=0.0,
+        # Steep 27-deg uphill climb: matches user screenshot (~+0.60 / ~-0.65)
+        _, _, f_steep_u, r_steep_u, _ = compute_attitude_stabilization(
+            roll_rad=0.0, pitch_rad=math.radians(-27.0),
+            linear_x=RAW_DRIVE_SPEED, angular_z=0.0, front_up=0.60, rear_up=-0.65,
         )
-        self.assertLess(r_steep, -0.25)
+        self.assertAlmostEqual(f_steep_u, FLIPPER_STEEP_CLIMB_FRONT_UP, delta=0.02)
+        self.assertAlmostEqual(r_steep_u, FLIPPER_STEEP_CLIMB_REAR_DOWN, delta=0.02)
 
-        # Moderate lateral roll: strong outriggers and damped speed/yaw
+        # Steep 27-deg downhill descent: exact opposite (~-0.65 / ~+0.60)
+        _, _, f_steep_d, r_steep_d, _ = compute_attitude_stabilization(
+            roll_rad=0.0, pitch_rad=math.radians(27.0),
+            linear_x=RAW_DRIVE_SPEED, angular_z=0.0, front_up=-0.65, rear_up=0.60,
+        )
+        self.assertAlmostEqual(f_steep_d, FLIPPER_STEEP_DESCEND_FRONT_DOWN, delta=0.02)
+        self.assertAlmostEqual(r_steep_d, FLIPPER_STEEP_DESCEND_REAR_UP, delta=0.02)
+
+        # Low overhead bar caps front UP on uphill climb for safe headroom
+        _, _, f_cap, r_cap, mode_cap = compute_attitude_stabilization(
+            roll_rad=0.0, pitch_rad=math.radians(-27.0),
+            linear_x=RAW_DRIVE_SPEED, angular_z=0.0, front_up=0.60, rear_up=-0.65,
+            overhead_bar_m=0.45,
+        )
+        self.assertEqual(mode_cap, "PITCH_UP_CLIMB_CAP")
+        self.assertLessEqual(f_cap, FLIPPER_OVERHEAD_CAP_UP + 1e-6)
+        self.assertAlmostEqual(r_cap, -0.65, delta=0.02)
+
+        # Moderate lateral roll: strong outriggers override pitch posture and damp speed/yaw
         vx3, wz3, f_up3, r_up3, mode3 = compute_attitude_stabilization(
             roll_rad=math.radians(20.0), pitch_rad=0.0,
-            linear_x=RAW_DRIVE_SPEED, angular_z=2.0, front_up=0.10, rear_up=0.10,
+            linear_x=RAW_DRIVE_SPEED, angular_z=2.0, front_up=0.50, rear_up=-0.50,
         )
         self.assertEqual(mode3, "ANTI_TIP_BRACE")
         self.assertLess(vx3, RAW_DRIVE_SPEED * 0.45)
         self.assertLessEqual(abs(wz3), 0.55)
         self.assertLess(f_up3, -0.28)
         self.assertLess(r_up3, -0.28)
+
+    def test_terrain_analysis_detects_descending_slope_and_crest_lookahead(self):
+        # Pure -15 deg descending slope ahead
+        pts_down = []
+        for x in np.linspace(0.3, 1.5, 25):
+            z_g = -(x - 0.2) * math.tan(math.radians(15.0))
+            for y in (-0.15, 0.0, 0.15):
+                pts_down.append((x, y, z_g - LIDAR_HEIGHT_ABOVE_GROUND_M))
+        res_down = analyze_terrain_points(np.asarray(pts_down, dtype=np.float32))
+        self.assertAlmostEqual(res_down["slope_deg"], -15.0, delta=2.0)
+        self.assertTrue(res_down["descent_ahead"])
+        self.assertFalse(res_down["ascent_ahead"])
+        self.assertLess(res_down["recommended_front_up"], -0.20)
+        self.assertGreater(res_down["recommended_rear_up"], 0.25)
+        self.assertIn("DESCEND_SUPPORT", res_down["recommended_flippers"])
+
+        # Flat crest near (0.20..0.52) followed by steep -27 deg drop ahead (0.55..1.35)
+        pts_crest = []
+        for x in np.linspace(0.20, 0.52, 10):
+            for y in (-0.15, 0.0, 0.15):
+                pts_crest.append((x, y, -LIDAR_HEIGHT_ABOVE_GROUND_M))
+        for x in np.linspace(0.55, 1.35, 18):
+            z_g = -(x - 0.55) * math.tan(math.radians(27.0))
+            for y in (-0.15, 0.0, 0.15):
+                pts_crest.append((x, y, z_g - LIDAR_HEIGHT_ABOVE_GROUND_M))
+        res_crest = analyze_terrain_points(np.asarray(pts_crest, dtype=np.float32))
+        self.assertTrue(res_crest["descent_ahead"])
+        self.assertLess(res_crest["far_slope_deg"], -20.0)
+        self.assertLess(res_crest["recommended_front_up"], -0.25)
+        self.assertGreater(res_crest["recommended_rear_up"], 0.30)
+
+        # Pure -27 deg steep descent with low overhead bar flags overhead_ahead
+        pts_ov = list(pts_down)
+        for y in np.linspace(-0.20, 0.20, 5):
+            pts_ov.append((0.50, y, 0.265 - LIDAR_HEIGHT_ABOVE_GROUND_M))
+        res_ov = analyze_terrain_points(np.asarray(pts_ov, dtype=np.float32))
+        self.assertTrue(res_ov["overhead_ahead"])
+        self.assertIn("BAR_CAP", res_ov["recommended_flippers"])
 
 
 class AutonomousNavStateMachineTest(unittest.TestCase):
@@ -338,10 +399,12 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
         green_det = [{"class": "GREEN_TARGET", "distance_m": 0.55, "bbox_px": [250, 260, 80, 80]}]
 
         for step_idx in range(900):
-            # Simple terrain profile along Lane A & Lane B (including 27-deg steep ridge in Lane B!)
+            # Simple terrain profile along Lane A & Lane B (including 27-deg steep ridge, overhead bars & CV detections)
             slope_deg = 0.0
             pitch_rad = 0.0
             krail_m = None
+            overhead_m = None
+            dets = []
             if sm.phase == "LANE_A_OUTBOUND":
                 if 0.60 <= x < 1.50:
                     slope_deg = 15.0
@@ -351,11 +414,20 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
                     pitch_rad = math.radians(15.0)
                 if 1.00 <= x <= 1.25:
                     krail_m = 0.35
+                if 2.1 < x < 2.35:
+                    overhead_m = 0.55
+                    dets.append({
+                        "class": "RED_OVERHEAD_BAR", "distance_m": 0.55,
+                        "bbox_px": [0, 80, 640, 32], "cx_norm": 0.0, "cy_norm": -0.60,
+                    })
+                if x > 2.30:
+                    dets.extend(green_det)
                 # Front wall clearance to goal_red_pinch / east fence
                 front_d = max(0.25, 3.15 - x)
             elif sm.phase == "TURNAROUND_TO_LANE_B":
                 front_d = max(0.25, 1.15 - y) if abs(wrap_angle(yaw - 0.5 * math.pi)) < 0.6 else 0.60
                 max_x_in_turn = max(max_x_in_turn, x)
+                dets.extend(green_det)
             elif sm.phase == "LANE_B_RETURN":
                 if 1.96 <= x <= 2.40:
                     slope_deg = 27.0
@@ -368,11 +440,20 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
                     pitch_rad = math.radians(27.0)
                 elif 0.85 <= x <= 1.15:
                     krail_m = 0.35
+                # Mid-range red V-pinch block bias check
+                if 1.25 <= x <= 1.45:
+                    dets.append({
+                        "class": "RED_OBSTACLE", "distance_m": 0.72,
+                        "bbox_px": [60, 220, 70, 150], "cx_norm": -0.70, "cy_norm": 0.23,
+                    })
                 front_d = max(0.25, x + 0.55)
             else:
+                dets.append({
+                    "class": "BLUE_TARGET", "distance_m": 0.65,
+                    "bbox_px": [260, 260, 100, 100], "cx_norm": -0.03, "cy_norm": 0.29,
+                })
                 front_d = 1.2
 
-            dets = green_det if (x > 2.30 and sm.phase != "LANE_B_RETURN") else []
             out = sm.step(
                 has_sensors=True,
                 pos_x=x,
@@ -387,7 +468,7 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
                 back_min=0.80,
                 slope_deg=slope_deg,
                 nearest_krail_m=krail_m,
-                overhead_bar_m=0.55 if (2.1 < x < 2.35 and sm.phase == "LANE_A_OUTBOUND") else None,
+                overhead_bar_m=overhead_m,
                 detections=dets,
                 scan_signature=tuple([1.0 + 0.1 * (step_idx % 7)] * 12),
                 odom_xy=(x, y),
@@ -415,6 +496,7 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
 
         self.assertTrue(sm.round_complete, f"Round did not finish; ended in {sm.phase}/{sm.state} at ({x:.2f},{y:.2f})")
         self.assertIn("CLIMB_STEEP_RAMP", states_seen)
+        self.assertIn("DESCEND_RAMP", states_seen)
         self.assertEqual(
             phases_seen,
             ["LANE_A_OUTBOUND", "TURNAROUND_TO_LANE_B", "LANE_B_RETURN", "RETURN_TO_START", "ROUND_COMPLETE"],
@@ -432,7 +514,7 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
         self.assertEqual(hold["linear_x"], 0.0)
         self.assertEqual(hold["angular_z"], 0.0)
 
-    def test_crest_crossing_no_oscillation_and_no_vaulting_flipper_commands(self):
+    def test_crest_crossing_no_oscillation_and_opposite_ascent_descent_flippers(self):
         sm = NavStateMachine(enabled=True, stall_cycles=28)
         profile = [
             # (pos_x, slope_deg, pitch_deg, krail_m)
@@ -456,12 +538,13 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
                 ))
                 # NEVER reverse forward/backward over the bump!
                 self.assertGreater(out["linear_x"], 0.0, f"Reversed at x={px} pitch={pi} state={out['state']}")
-                # Normal 15-deg ramp must keep flippers near wheel plane (no vaulting!)
-                if abs(pi) <= 16.0:
-                    self.assertGreaterEqual(out["flipper_rear_up"], -0.22)
-                    self.assertGreaterEqual(out["flipper_front_up"], -0.22)
-                    if pi < -10.0:
-                        self.assertGreater(out["flipper_front_up"], 0.12)
+                # Verify exact opposite climb-up / climb-down rule across the crest!
+                if pi <= -15.0:
+                    self.assertGreater(out["flipper_front_up"], 0.35)
+                    self.assertLess(out["flipper_rear_up"], -0.35)
+                elif pi >= 15.0:
+                    self.assertLess(out["flipper_front_up"], -0.35)
+                    self.assertGreater(out["flipper_rear_up"], 0.35)
 
     def test_green_bay_overshoot_backs_west_before_pivoting_north(self):
         sm = NavStateMachine(enabled=True)
@@ -681,26 +764,142 @@ class AutonomousNavStateMachineTest(unittest.TestCase):
         self.assertEqual(av["linear_x"], 0.0)
         self.assertLess(av["angular_z"], 0.0)
 
-    def test_steep_ramp_triggers_active_flipper_climbing_and_bracing(self):
+    def test_steep_ramp_triggers_exact_opposite_climb_up_and_descend_posture(self):
         sm = NavStateMachine(enabled=True)
-        # Approaching steep 27-deg uphill face -> flippers lift high as climbing skis
-        app = sm.step(**self._base_kwargs(pos_x=2.35, pos_y=0.80, yaw_rad=math.pi, slope_deg=27.0, pitch_rad=math.radians(-5.0)))
+        # Flat pre-approach to steep 27-deg uphill face -> front UP (~+0.60), rear lighter (-0.22) so wheels stay planted!
+        app = sm.step(**self._base_kwargs(pos_x=2.35, pos_y=0.80, yaw_rad=math.pi, slope_deg=27.0, pitch_rad=math.radians(-3.0)))
         self.assertEqual(app["state"], "CLIMB_STEEP_RAMP")
-        self.assertAlmostEqual(app["flipper_front_up"], FLIPPER_STEEP_SKI_UP, places=2)
+        self.assertEqual(app["flipper_mode"], "CLIMB_UP_PRE")
+        self.assertAlmostEqual(app["flipper_front_up"], FLIPPER_STEEP_SKI_UP, delta=0.03)
+        self.assertGreater(app["flipper_rear_up"], -0.26)
+        self.assertLess(app["flipper_rear_up"], -0.10)
         self.assertGreater(app["linear_x"], 0.0)
 
-        # On the 27-deg steep uphill face -> rear braces down against wheelie, front pulls smoothly
+        # Actively climbing 27-deg steep ridge -> Front UP ~+0.60, Rear DOWN ~-0.65 (matches screenshot!)
         up = sm.step(**self._base_kwargs(pos_x=2.15, pos_y=0.80, yaw_rad=math.pi, slope_deg=27.0, pitch_rad=math.radians(-27.0)))
         self.assertEqual(up["state"], "CLIMB_STEEP_RAMP")
-        self.assertLess(up["flipper_rear_up"], -0.25)
+        self.assertEqual(up["flipper_mode"], "CLIMB_UP")
+        self.assertAlmostEqual(up["flipper_front_up"], 0.60, delta=0.02)
+        self.assertAlmostEqual(up["flipper_rear_up"], -0.65, delta=0.02)
         self.assertGreater(up["linear_x"], 0.0)
 
-        # On the 27-deg steep downhill descent -> front braces down firmly and slows smoothly
+        # Flat crest pre-approach to steep -27 deg drop -> Front dips gently DOWN, Rear pre-lifts UP!
+        pre_d = sm.step(**self._base_kwargs(pos_x=1.84, pos_y=0.80, yaw_rad=math.pi, slope_deg=-27.0, pitch_rad=0.0))
+        self.assertEqual(pre_d["state"], "DESCEND_RAMP")
+        self.assertEqual(pre_d["flipper_mode"], "DESCEND_PRE")
+        self.assertLess(pre_d["flipper_front_up"], -0.25)
+        self.assertGreater(pre_d["flipper_front_up"], -0.45)
+        self.assertGreater(pre_d["flipper_rear_up"], 0.35)
+
+        # Actively descending 27-deg steep ridge -> EXACT OPPOSITE (Front DOWN ~-0.65, Rear UP ~+0.60)
         down = sm.step(**self._base_kwargs(pos_x=1.60, pos_y=0.80, yaw_rad=math.pi, slope_deg=-27.0, pitch_rad=math.radians(27.0)))
-        self.assertEqual(down["state"], "CLIMB_STEEP_RAMP")
-        self.assertLess(down["flipper_front_up"], -0.25)
+        self.assertEqual(down["state"], "DESCEND_RAMP")
+        self.assertEqual(down["flipper_mode"], "DESCEND_OPPOSITE")
+        self.assertAlmostEqual(down["flipper_front_up"], -0.65, delta=0.02)
+        self.assertAlmostEqual(down["flipper_rear_up"], 0.60, delta=0.02)
         self.assertGreater(down["linear_x"], 0.0)
         self.assertLess(down["linear_x"], RAW_DRIVE_SPEED * 0.70)
+
+        # Actively climbing/descending moderate 15-deg ramp -> Front UP > +0.35 / Rear DOWN < -0.35 and opposite
+        up15 = sm.step(**self._base_kwargs(pos_x=0.90, pos_y=0.0, yaw_rad=0.0, slope_deg=15.0, pitch_rad=math.radians(-15.0)))
+        self.assertEqual(up15["state"], "CLIMB_15DEG_RAMP")
+        self.assertGreater(up15["flipper_front_up"], 0.35)
+        self.assertLess(up15["flipper_rear_up"], -0.35)
+
+        down15 = sm.step(**self._base_kwargs(pos_x=1.90, pos_y=0.0, yaw_rad=0.0, slope_deg=-15.0, pitch_rad=math.radians(15.0)))
+        self.assertEqual(down15["state"], "DESCEND_RAMP")
+        self.assertLess(down15["flipper_front_up"], -0.35)
+        self.assertGreater(down15["flipper_rear_up"], 0.35)
+
+    def test_overhead_bar_cv_and_lidar_cap_front_flippers_without_false_avoid(self):
+        sm = NavStateMachine(enabled=True)
+        # CV detects horizontal red overhead bar close ahead (0.45 m) while approaching Lane A ramp
+        ov_bar = [{
+            "class": "RED_OVERHEAD_BAR", "distance_m": 0.45,
+            "bbox_px": [0, 75, 640, 32], "cx_norm": 0.0, "cy_norm": -0.62,
+        }]
+        out = sm.step(**self._base_kwargs(
+            pos_x=0.35, pos_y=0.0, yaw_rad=0.0,
+            front_min=0.45, cloud_front_min=1.50,
+            slope_deg=24.0, pitch_rad=0.0,
+            overhead_bar_m=None,
+            detections=ov_bar,
+        ))
+        # Must NOT trigger AVOID_PINCH_POINT (overhead bar is NOT a floor block!)
+        self.assertNotEqual(out["state"], "AVOID_PINCH_POINT")
+        self.assertTrue(out["overhead_cv"])
+        self.assertLessEqual(out["flipper_front_up"], FLIPPER_OVERHEAD_CAP_UP + 1e-6)
+        self.assertEqual(out["flipper_mode"], "CLIMB_UP_OVERHEAD_CAP")
+        # Front tip clearance above deck stays safely below bar bottom (0.2475 m above deck)
+        tip_top_above_deck = 0.035 + 0.098736 * math.sin(out["flipper_front_up"]) + 0.0245
+        self.assertLess(tip_top_above_deck, 0.2475 - 0.10)
+
+    def test_cv_pinch_bias_and_green_blue_target_alignment_respect_lidar_safety(self):
+        sm = NavStateMachine(enabled=True)
+        sm.phase = "LANE_B_RETURN"
+        # Mid-range red block on the left (0.72 m) with clear LiDAR sides -> biases RIGHT (negative wz)
+        red_mid_left = [{
+            "class": "RED_OBSTACLE", "distance_m": 0.72,
+            "bbox_px": [60, 220, 70, 150], "cx_norm": -0.70, "cy_norm": 0.23,
+        }]
+        base = sm.step(**self._base_kwargs(
+            pos_x=1.40, pos_y=0.80, yaw_rad=math.pi,
+            left_avg=0.45, right_avg=0.45, left_min=0.45, right_min=0.45,
+            detections=[],
+        ))
+        biased = sm.step(**self._base_kwargs(
+            pos_x=1.40, pos_y=0.80, yaw_rad=math.pi,
+            left_avg=0.45, right_avg=0.45, left_min=0.45, right_min=0.45,
+            detections=red_mid_left,
+        ))
+        self.assertEqual(biased["cv_action"], "BIAS_GAP_RIGHT")
+        self.assertLess(biased["angular_z"], base["angular_z"] - 0.10)
+
+        # If right side is blocked by LiDAR (< 0.30 m), CV bias must NOT push into the wall
+        blocked = sm.step(**self._base_kwargs(
+            pos_x=1.40, pos_y=0.80, yaw_rad=math.pi,
+            left_avg=0.45, right_avg=0.22, left_min=0.45, right_min=0.22,
+            detections=red_mid_left,
+        ))
+        self.assertEqual(blocked["cv_action"], "none")
+
+        # GREEN_TARGET alignment during LANE_A_OUTBOUND approach (pos_x > 2.0)
+        sm_g = NavStateMachine(enabled=True)
+        green_right = [{
+            "class": "GREEN_TARGET", "distance_m": 0.90,
+            "bbox_px": [420, 250, 90, 90], "cx_norm": 0.45, "cy_norm": 0.23,
+        }]
+        g_out = sm_g.step(**self._base_kwargs(
+            pos_x=2.25, pos_y=0.0, yaw_rad=0.0,
+            left_avg=0.50, right_avg=0.50, left_min=0.50, right_min=0.50,
+            detections=green_right,
+        ))
+        self.assertEqual(g_out["cv_action"], "ALIGN_GREEN")
+        self.assertLess(g_out["angular_z"], 0.0)
+
+        # BLUE_TARGET alignment during RETURN_TO_START
+        sm_b = NavStateMachine(enabled=True)
+        sm_b.phase = "RETURN_TO_START"
+        blue_left = [{
+            "class": "BLUE_TARGET", "distance_m": 0.80,
+            "bbox_px": [120, 250, 90, 90], "cx_norm": -0.48, "cy_norm": 0.23,
+        }]
+        b_out = sm_b.step(**self._base_kwargs(
+            pos_x=0.35, pos_y=0.40, yaw_rad=math.pi,
+            left_avg=0.50, right_avg=0.50, left_min=0.50, right_min=0.50,
+            detections=blue_left,
+        ))
+        self.assertEqual(b_out["cv_action"], "ALIGN_BLUE")
+        self.assertGreater(b_out["angular_z"], 0.0)
+
+        # Hard LiDAR wall guard overrides CV target alignment
+        b_wall = sm_b.step(**self._base_kwargs(
+            pos_x=0.35, pos_y=0.40, yaw_rad=math.pi,
+            front_min=0.18, cloud_front_min=0.18,
+            left_avg=0.60, right_avg=0.25, left_min=0.60, right_min=0.25,
+            detections=blue_left,
+        ))
+        self.assertEqual(b_wall["state"], "AVOID_WALL")
 
 
 if __name__ == "__main__":

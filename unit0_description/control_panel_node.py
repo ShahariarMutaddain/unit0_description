@@ -163,12 +163,14 @@ def render_panel(state: ControlPanelState, hover_action=None) -> np.ndarray:
     nav_disp = state.nav_state if len(state.nav_state) <= 27 else state.nav_state[:26] + "."
     cv2.putText(img, f"STATE: {nav_disp}", (26, 77),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.39, (230, 236, 244), 1, cv2.LINE_AA)
-    cv2.putText(img, f"STAB: {state.stab_mode}", (294, 77),
+    stab_disp = state.stab_mode.replace("PITCH_UP_CLIMB_CAP", "PITCH_UP_CAP")
+    stab_disp = stab_disp if len(stab_disp) <= 17 else stab_disp[:16] + "."
+    cv2.putText(img, f"STAB: {stab_disp}", (294, 77),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.39, (170, 210, 245), 1, cv2.LINE_AA)
     cv2.putText(img, pwm_short, (466, 77),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.39, (185, 200, 218), 1, cv2.LINE_AA)
     phase_col = (95, 225, 130) if state.round_complete else (175, 190, 208)
-    phase_txt = f"PHASE: {state.nav_phase}  |  t={state.elapsed_s:.1f}s"
+    phase_txt = f"PHASE: {state.nav_phase}  |  t={state.elapsed_s:.1f}s  |  SLOPE: {state.terrain_slope_deg:+.1f}d"
     cv2.putText(img, phase_txt, (26, 92),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.33, phase_col, 1, cv2.LINE_AA)
 
@@ -179,17 +181,26 @@ def render_panel(state: ControlPanelState, hover_action=None) -> np.ndarray:
     cv2.putText(
         img,
         f"Front: {math.degrees(state.actual_front_up):+5.1f}d  (cmd {state.front_up:+.2f})",
-        (294, 158), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (120, 215, 245), 1, cv2.LINE_AA,
+        (294, 152), cv2.FONT_HERSHEY_SIMPLEX, 0.41, (120, 215, 245), 1, cv2.LINE_AA,
     )
     cv2.putText(
         img,
         f"Rear:  {math.degrees(state.actual_rear_up):+5.1f}d  (cmd {state.rear_up:+.2f})",
-        (294, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (130, 225, 160), 1, cv2.LINE_AA,
+        (294, 171), cv2.FONT_HERSHEY_SIMPLEX, 0.41, (130, 225, 160), 1, cv2.LINE_AA,
     )
     cv2.putText(
         img,
         f"Drive: v={state.meas_v:+.2f} m/s  w={state.meas_w:+.2f} r/s",
-        (294, 202), cv2.FONT_HERSHEY_SIMPLEX, 0.41, (205, 212, 224), 1, cv2.LINE_AA,
+        (294, 190), cv2.FONT_HERSHEY_SIMPLEX, 0.40, (205, 212, 224), 1, cv2.LINE_AA,
+    )
+    fm_disp = state.flipper_mode.replace("CLIMB_UP_OVERHEAD_CAP", "CLIMB_BAR_CAP")
+    fm_disp = fm_disp if len(fm_disp) <= 16 else fm_disp[:15] + "."
+    cv_disp = state.cv_action.replace("OVERHEAD_BAR_CLEAR", "BAR_CLEAR")
+    cv_disp = cv_disp if len(cv_disp) <= 16 else cv_disp[:15] + "."
+    cv2.putText(
+        img,
+        f"Flip: {fm_disp} | CV: {cv_disp}",
+        (294, 208), cv2.FONT_HERSHEY_SIMPLEX, 0.33, (175, 205, 235), 1, cv2.LINE_AA,
     )
 
     # Section labels
@@ -288,6 +299,25 @@ class ControlPanelNode(Node):
                 except (TypeError, ValueError):
                     pass
             self.state.stab_mode = str(data.get("stabilization_mode", self.state.stab_mode))
+            self.state.flipper_mode = str(data.get("flipper_mode", self.state.flipper_mode))
+            self.state.cv_action = str(data.get("cv_action", self.state.cv_action))
+            if "terrain_slope_deg" in data or "slope_deg" in data:
+                try:
+                    self.state.terrain_slope_deg = float(data.get("terrain_slope_deg", data.get("slope_deg", 0.0)))
+                except (TypeError, ValueError):
+                    pass
+            # Sync commanded flipper angles while Auto is ON so the readout reflects live Auto posture
+            if self.state.auto_enabled:
+                if "flipper_front_up" in data:
+                    try:
+                        self.state.front_up = float(data["flipper_front_up"])
+                    except (TypeError, ValueError):
+                        pass
+                if "flipper_rear_up" in data:
+                    try:
+                        self.state.rear_up = float(data["flipper_rear_up"])
+                    except (TypeError, ValueError):
+                        pass
 
     def on_auto_enable(self, msg: Bool):
         with self.lock:

@@ -89,7 +89,13 @@ class AutonomousNavNode(Node):
             "right_avg": 2.0,
         }
 
-        self.terrain = {"slope_deg": 0.0, "nearest_krail_m": None, "overhead_bar_m": None}
+        self.terrain = {
+            "slope_deg": 0.0,
+            "descent_ahead": False,
+            "ascent_ahead": False,
+            "nearest_krail_m": None,
+            "overhead_bar_m": None,
+        }
         self.detections = []
         self.last_flip_f = -99.0
         self.last_flip_r = -99.0
@@ -262,6 +268,8 @@ class AutonomousNavNode(Node):
         pos_y = self.slam_y if self.slam_y is not None else self.odom_y
         yaw_rad = self.slam_yaw if self.slam_yaw is not None else self.odom_yaw
         slope = float(self.terrain.get("slope_deg") or 0.0)
+        descent_ahead = bool(self.terrain.get("descent_ahead", False))
+        ascent_ahead = bool(self.terrain.get("ascent_ahead", False))
         krail = self.terrain.get("nearest_krail_m")
         overhead = self.terrain.get("overhead_bar_m")
 
@@ -298,6 +306,8 @@ class AutonomousNavNode(Node):
             roll_rad=self.odom_roll,
             pitch_rad=self.odom_pitch,
             dt=dt,
+            descent_ahead=descent_ahead,
+            ascent_ahead=ascent_ahead,
         )
 
         if not self.enabled:
@@ -311,6 +321,10 @@ class AutonomousNavNode(Node):
                 "roll_deg": round(roll_deg, 1),
                 "pitch_deg": round(pitch_deg, 1),
                 "stabilization_mode": decision.get("stabilization_mode", "manual"),
+                "flipper_mode": decision.get("flipper_mode", "MANUAL"),
+                "cv_action": decision.get("cv_action", "none"),
+                "overhead_cv": bool(decision.get("overhead_cv", False)),
+                "terrain_slope_deg": round(slope, 1),
             })))
             return
 
@@ -328,7 +342,9 @@ class AutonomousNavNode(Node):
                 f"[AUTO] {phase} | {decision['state']} | ({pos_x:+.2f},{pos_y:+.2f}m yaw={math.degrees(yaw_rad):+.0f}d) "
                 f"f={eff_front:.2f}m b={back_min:.2f}m l={left_min:.2f}m r={right_min:.2f}m "
                 f"roll={roll_deg:+.1f}d p={pitch_deg:+.1f}d "
-                f"flip=({f_cmd:+.2f},{r_cmd:+.2f}) slope={slope:+.1f}d slip={self.slip_flag} "
+                f"flip=({f_cmd:+.2f},{r_cmd:+.2f}:{decision.get('flipper_mode')}) "
+                f"slope={slope:+.1f}d slip={self.slip_flag} "
+                f"cv={decision.get('cv_action')} ov_cv={decision.get('overhead_cv')} "
                 f"stab={decision.get('stabilization_mode')} t={decision.get('elapsed_s', 0.0):.1f}s "
                 f"target={decision['target_note']}"
             )
@@ -352,10 +368,16 @@ class AutonomousNavNode(Node):
             "left_m": round(left_avg, 2),
             "right_m": round(right_avg, 2),
             "slope_deg": round(slope, 1),
+            "terrain_slope_deg": round(float(decision.get("terrain_slope_deg", slope)), 1),
+            "descent_ahead": descent_ahead,
+            "ascent_ahead": ascent_ahead,
             "roll_deg": round(roll_deg, 1),
             "pitch_deg": round(pitch_deg, 1),
             "flipper_front_up": round(f_cmd, 2),
             "flipper_rear_up": round(r_cmd, 2),
+            "flipper_mode": decision.get("flipper_mode", "LEVEL"),
+            "cv_action": decision.get("cv_action", "none"),
+            "overhead_cv": bool(decision.get("overhead_cv", False)),
             "slip_detected": bool(self.slip_flag),
         })))
 

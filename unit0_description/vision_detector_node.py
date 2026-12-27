@@ -3,10 +3,11 @@
 Computer Vision Object Detector for unit_0 Depth_Camera in RMRC 2026C Arena.
 
 Identifies arena objects from RGB-D camera stream:
-  - RED_OBSTACLE   : Red Negotiate bars & Pinch-Point V-obstacles
-  - GREEN_TARGET   : Green OMNI / LINEAR targets & Green goal pad
-  - BLUE_TARGET    : Blue OMNI / LINEAR targets & Blue start zone
-  - WOOD_KRAIL     : Wooden 10 cm K-Rail hurdles / ramp rails
+  - RED_OBSTACLE     : Red Pinch-Point V-obstacles (floor-mounted)
+  - RED_OVERHEAD_BAR : Red Negotiate overhead bars (horizontal upper bar)
+  - GREEN_TARGET     : Green OMNI / LINEAR targets & Green goal pad
+  - BLUE_TARGET      : Blue OMNI / LINEAR targets & Blue start zone
+  - WOOD_KRAIL       : Wooden 10 cm K-Rail hurdles / ramp rails
 
 Subscribes:
   /depth_camera/image_raw       (sensor_msgs/Image)
@@ -34,6 +35,7 @@ try:
         decode_depth_image,
         decode_image_to_bgr,
         fill_rgb8_image_message,
+        is_overhead_red_bbox,
     )
 except ImportError:
     # The ament_cmake install places this helper beside the executable script.
@@ -41,6 +43,7 @@ except ImportError:
         decode_depth_image,
         decode_image_to_bgr,
         fill_rgb8_image_message,
+        is_overhead_red_bbox,
     )
 from std_msgs.msg import String, ColorRGBA
 from visualization_msgs.msg import Marker, MarkerArray
@@ -204,26 +207,36 @@ class VisionDetectorNode(Node):
                 if area < min_area:
                     continue
                 x, y, w, h = cv2.boundingRect(cnt)
+                # Distinguish horizontal overhead Negotiate bars from floor V-pinch blocks
+                det_label = label
+                draw_col = bgr_col
+                if label == "RED_OBSTACLE" and is_overhead_red_bbox(x, y, w, h, iw, ih):
+                    det_label = "RED_OVERHEAD_BAR"
+                    draw_col = (0, 140, 255)
+
                 # Ignore floor-wide background detections taking >65% of bottom frame unless pad
                 dist_m = self.sample_depth_m(x, y, w, h)
                 dist_txt = f"{dist_m:.2f}m" if dist_m is not None else "?m"
 
-                cv2.rectangle(bgr, (x, y), (x + w, y + h), bgr_col, 2)
-                tag = f"{label} ({dist_txt})"
+                cx_norm = ((x + 0.5 * w) - 0.5 * iw) / (0.5 * iw)
+                cy_norm = ((y + 0.5 * h) - 0.5 * ih) / (0.5 * ih)
+
+                cv2.rectangle(bgr, (x, y), (x + w, y + h), draw_col, 2)
+                tag = f"{det_label} ({dist_txt})"
                 cv2.putText(
                     bgr, tag, (x, max(18, y - 6)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.52, bgr_col, 2, cv2.LINE_AA
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.52, draw_col, 2, cv2.LINE_AA
                 )
                 detections.append({
-                    "class": label,
+                    "class": det_label,
                     "bbox_px": [int(x), int(y), int(w), int(h)],
                     "area_px": float(area),
                     "distance_m": round(dist_m, 3) if dist_m is not None else None,
+                    "cx_norm": round(float(cx_norm), 3),
+                    "cy_norm": round(float(cy_norm), 3),
                 })
 
                 if dist_m is not None and dist_m < 4.5:
-                    cx_norm = ((x + 0.5 * w) - 0.5 * iw) / (0.5 * iw)
-                    cy_norm = ((y + 0.5 * h) - 0.5 * ih) / (0.5 * ih)
                     py_cam = -cx_norm * dist_m * 0.65
                     pz_cam = -cy_norm * dist_m * 0.48
                     m = Marker()
@@ -240,7 +253,7 @@ class VisionDetectorNode(Node):
                     m.pose.orientation.w = 1.0
                     m.scale.z = 0.07
                     m.color = ColorRGBA(
-                        r=bgr_col[2] / 255.0, g=bgr_col[1] / 255.0, b=bgr_col[0] / 255.0, a=0.95
+                        r=draw_col[2] / 255.0, g=draw_col[1] / 255.0, b=draw_col[0] / 255.0, a=0.95
                     )
                     m.text = tag
                     ma.markers.append(m)
